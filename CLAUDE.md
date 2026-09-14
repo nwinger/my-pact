@@ -29,10 +29,12 @@ backend in `server/` (see `docs/adr/0001-backend-stack.md` and
 client adopts the real server id as `meId` at sign-in (ADR-0005 — domain
 rows never carry the `'u-me'` pre-auth placeholder), the friends graph and
 pacts are server-side (solo pacts: create/list/cancel + interim
-complete/settle, keeper read access; mutual creates are rejected until
-Proposals land — ADR-0006/0007/0008), and `EXPO_PUBLIC_API_URL` is required
-— put it in `.env` (copy `.env.example`). Booting without it fails fast at
-module load; there is no offline or demo fallback. Check-ins and
+complete/settle; mutual pacts are consent-gated Proposals — pending until
+the Partner accepts and their twin materializes; keeper read access;
+blocking severs live contracts — ADR-0006/0007/0008), and
+`EXPO_PUBLIC_API_URL` is required — put it in `.env` (copy
+`.env.example`). Booting without it fails fast at module load; there is no
+offline or demo fallback. Check-ins and
 notifications are still on-device (account-scoped, cleared on sign-out)
 until their endpoints land. The session guard is `Stack.Protected` in
 `src/app/_layout.tsx`.

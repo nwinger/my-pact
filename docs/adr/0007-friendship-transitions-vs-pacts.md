@@ -2,6 +2,7 @@
 
 Date: 2026-07-03
 Status: accepted
+Extended by ADR-0009: a block now records its author and can be lifted by them; severed contracts stay cancelled.
 
 ## Context
 
