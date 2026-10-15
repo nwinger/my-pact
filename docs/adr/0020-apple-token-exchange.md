@@ -2,6 +2,7 @@
 
 Date: 2026-09-14
 Status: accepted
+Deferred by ADR-0031: accepted, not scheduled — ships with slice 2 (#26) after slice 1, before store submission.
 
 ## Context
 

@@ -96,10 +96,20 @@ client). The scaffold keeps the UI in place; wire the buttons to
    - the Google/Apple vars above, when ready
 4. Point the app at it: `EXPO_PUBLIC_API_URL=https://<project>.vercel.app`.
 
-## Not wired yet (next sessions)
+## Not wired yet (next, in this order — ADR-0031)
 
-- Pacts / check-ins / notifications endpoints (the domain tables and rules
-  already exist in `server/db/schema.ts`; friends are wired). Until then,
-  those slices are account-local on the device.
-- Server cron schedulers to replace `src/lib/engine.ts` (Vercel cron →
-  Hono routes), then remote push via FCM.
+1. **Check-ins — the Ledger** (#18): `GET /pacts` carries check-ins,
+   `POST /pacts/:id/check-ins` seals with in-transaction goal completion,
+   `POST /pacts/sweep` records misses and settles from the ledger; the
+   interim `/complete` and `/settle` retire. Until then check-ins are
+   account-local on the device.
+2. **The Cron** (#32): `GET /api/cron/sweep` behind `CRON_SECRET`, two
+   daily Vercel cron jobs; `src/lib/engine.ts` retires.
+3. **Notifications** (#35): server-written rows through one `notify`
+   helper, `GET /notifications` plus read routes; the inbox stops minting
+   rows on the device.
+
+Specified but deferred (ADR-0031 names each trigger): email codes,
+verification, deletion and rate limits (#22); Google / Apple sign-in (#26 —
+the console checklist above is for then); profile hardening (#39); block
+authorship and unblock (#14); push (#43).

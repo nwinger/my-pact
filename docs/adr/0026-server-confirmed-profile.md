@@ -2,6 +2,7 @@
 
 Date: 2026-09-14
 Status: accepted
+Deferred by ADR-0031: accepted, not scheduled — ships with slice 3 (#39) when a real user hits one of its gaps, or bundled with slice 1. The Ledger (slice 6) relies only on the timezone the device already PATCHes on launch.
 Extends ADR-0012 (the stored timezone is "device-owned, PATCHed on every launch").
 
 ## Context

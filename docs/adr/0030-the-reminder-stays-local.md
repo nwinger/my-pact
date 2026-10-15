@@ -2,6 +2,7 @@
 
 Date: 2026-09-14
 Status: accepted
+Deferred by ADR-0031: accepted, not scheduled — ships with slice 9 (#43) once slice 8 is live and Keepers ask to hear of misses without opening the app.
 Fulfils ADR-0027 (the flag's one meaning) and ADR-0024 (no reminder row); supersedes ADR-0021's "local-time reminders need Pro" in effect — no reminder is scheduled server-side on any plan.
 
 ## Context

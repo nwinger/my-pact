@@ -2,6 +2,7 @@
 
 Date: 2026-09-14
 Status: accepted
+Deferred by ADR-0031: accepted, not scheduled — the lookup already behaves this way; the limiter it assigns to slice 1 (#23) and the duplicate copy (#16) ship when those do.
 
 ## Context
 

@@ -2,6 +2,7 @@
 
 Date: 2026-09-14
 Status: accepted
+Deferred by ADR-0031: accepted, not scheduled — ships with slice 9 (#43) once slice 8 is live and Keepers ask to hear of misses without opening the app.
 
 ## Context
 

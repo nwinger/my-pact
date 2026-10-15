@@ -2,6 +2,7 @@
 
 Date: 2026-09-14
 Status: accepted
+Deferred by ADR-0031: accepted, not scheduled — ships with the slice-4 remainder (#15/#16) alongside slice 1, before strangers can meet.
 
 ## Context
 

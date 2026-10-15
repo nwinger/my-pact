@@ -14,4 +14,12 @@ When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the 
 
 Edit the right-hand column to match whatever vocabulary you actually use.
 
-None of these labels except `wontfix` exist in the repo yet — `/triage` creates them on first use, or run `gh label create <name>` up front.
+`ready-for-agent`, `ready-for-human` and `wontfix` exist in the repo; `/triage` creates `needs-triage` and `needs-info` on first use, or run `gh label create <name>` up front.
+
+## Repo-specific addition (outside the five roles)
+
+| Label      | Meaning                                                                                                                                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deferred` | Fully specified (PRD + ADRs) but not scheduled — ADR-0031 names the trigger that re-opens it. Carries neither `ready-for-agent` nor `ready-for-human`; restore the right one when the trigger fires. |
+
+`/triage` never applies `deferred` on its own; it is set by hand, and an agent scanning for work must skip it.

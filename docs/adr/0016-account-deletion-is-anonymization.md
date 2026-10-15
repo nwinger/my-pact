@@ -2,6 +2,7 @@
 
 Date: 2026-09-14
 Status: accepted
+Deferred by ADR-0031: accepted, not scheduled — ships with slice 1 (#22) before the first beta with anyone outside the owner's circle, or on the first real password-reset request.
 
 ## Context
 

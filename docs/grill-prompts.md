@@ -8,26 +8,27 @@ deliberately loose plan, and lists the tensions to probe hardest.
 
 Usage notes:
 
-- **All ten slices are now grilled.** Slice 10 first (2026-07-02), slice 5
-  on 2026-07-03, and slices 1–4 and 6–9 on 2026-09-14. Outcomes live in
-  `docs/grill-outcomes/`; the durable decisions are ADR-0009..0030 and the
-  specs are PRDs #14–#43 with their sub-issues. Nothing below is pending —
-  the per-slice "✅ COMPLETED" paragraphs are the record; the prompts are
-  history.
-- The dependency-chain note that follows is historical: slices 5 → 6 → 7 →
-  8 → 9 (pacts → check-ins → cron → notifications → push) were grilled in
-  that order so earlier answers fed later sessions, and the outcomes cite
-  each other accordingly.
-- Slices 5 → 6 → 7 → 8 → 9 form a dependency chain (pacts → check-ins →
-  cron → notifications → push), so grilling them in that order lets earlier
-  answers feed later sessions. Slice 5 shipped 2026-07-03 (#11/#12/#13);
-  slice 6 is next in the chain.
-- Slice 10 (demo mode) was grilled **first**, as recommended — see its
-  section for the outcome (demo mode deleted, server id adopted as client
-  identity).
-- The pending prompts (1–4, 6–9) were re-grounded 2026-07-09 against the
-  post-slice-5, API-only code. If more slices land before you copy one
-  into a session, re-check its "Where things stand" notes first.
+- **All ten slices are grilled and grilling is closed** (ADR-0031,
+  2026-09-16). Slice 10 first (2026-07-02), slice 5 on 2026-07-03, slices
+  1–4 and 6–9 on 2026-09-14. Outcomes live in `docs/grill-outcomes/`; the
+  durable decisions are ADR-0009..0030 and the specs are PRDs #14–#43 with
+  their sub-issues. Nothing below is pending — the per-slice "✅ COMPLETED"
+  paragraphs are the record; the prompts are history. Do not start a new
+  grill session from this file, and do not re-grill a deferred slice when
+  its trigger fires — re-ground its PRD against the code and build it.
+- **Build order** (ADR-0031): slice 6 (#18) → slice 7 (#32) → slice 8
+  (#35), plus #17 as their discovery-cadence prerequisite. These three turn
+  the half-local app into the working social loop and are the only issues
+  that carry `ready-for-agent` (with #27, the stub removal).
+- **Deferred** (ADR-0031): slices 1, 2, 3, the slice-4 remainder (#15/#16)
+  and 9. Their ADRs stay accepted; their issues carry `deferred`, and each
+  slice's "Build status" line below names the trigger that re-opens it.
+- Historical: slices 5 → 6 → 7 → 8 → 9 formed a dependency chain (pacts →
+  check-ins → cron → notifications → push) and were grilled in that order
+  so earlier answers fed later sessions; the outcomes cite each other
+  accordingly. Slice 10 (demo mode) was grilled first, as recommended. The
+  then-pending prompts (1–4, 6–9) were re-grounded 2026-07-09 against the
+  post-slice-5, API-only code before their 2026-09-14 sessions.
 
 ---
 
@@ -60,6 +61,11 @@ delete route. One human prerequisite: a sending domain verified in Resend.
 Feeds slice 2: OAuth accounts need a non-password deletion confirmation.
 Feeds slice 3: change-email via OTP with `verifyCurrentEmail`,
 tombstone-aware handles. Feeds slice 7: the abandoned-session sweep. The prompt below is kept as the historical record of what was probed — do not copy it into a new session.
+
+**Build status (ADR-0031, 2026-09-16): deferred.** #22–#25 carry
+`deferred`. Trigger: before the first beta with anyone outside the owner's
+circle, or the first real password-reset request — whichever comes first.
+The mailer, the limiter and the verification gate all wait with it.
 
 ```text
 Grill me on my plan to harden email+password auth — the only fully real
@@ -136,6 +142,11 @@ Feeds slice 4: invite-by-username as the relay answer. The prompt below is
 kept as the historical record of what was probed — do not copy it into a
 new session.
 
+**Build status (ADR-0031, 2026-09-16): deferred** — as the grill itself
+decided. #26 and #28–#31 carry `deferred`; #27 (delete the stub) stays
+`ready-for-agent` because it removes a lie and adds no mechanism. Trigger:
+after slice 1, before store submission.
+
 ```text
 Grill me on my plan to turn the Google/Apple sign-in buttons from stubs
 into a working flow.
@@ -209,6 +220,12 @@ names pass the same rule; tint comes from the hook, not `mapProfileToUser`.
 The prompt below is kept as the historical record of what was probed — do not
 copy it into a new session.
 
+**Build status (ADR-0031, 2026-09-16): deferred.** #39–#42 carry
+`deferred`. Trigger: a real user hits one of its gaps (a lost save, a wrong
+tint, change-email — which rides on slice 1's codes); otherwise it is
+bundled with slice 1. The Ledger (slice 6) relies only on the timezone the
+device already PATCHes on launch.
+
 ```text
 Grill me on my plan to close the gaps in the profile/settings slice, which
 is real (GET/PATCH /users/me) but has soft spots.
@@ -279,6 +296,13 @@ No notification rows; slice 8 inherits the taxonomy — `friend_request` on
 send, `friend_accepted` on accept, nothing for decline, withdraw, remove,
 block or unblock. No pagination. The prompt below is kept as the historical
 record of what was probed — do not copy it into a new session.
+
+**Build status (ADR-0031, 2026-09-16): split.** #17 (launch/foreground
+refetch, actionable badges) ships with the 6 → 7 → 8 chain as slice 8's
+discovery-cadence prerequisite — ADR-0011 is implemented in full by #17 and
+#37. #14–#16 (block authorship, unblock, the friend-row block sheet, honest
+duplicate copy) carry `deferred`; trigger: with slice 1, before strangers
+can meet. #37 lands without #15.
 
 ```text
 Grill me on my plan for the remaining rough edges of the friends slice —
@@ -354,6 +378,8 @@ become cron-internal or die; the keeper-nudge dark window ends. The prompt
 below is kept as the historical record of what was probed — do not copy it
 into a new session.
 
+**Build status (ADR-0031, 2026-09-16): shipped** 2026-07-03 (#11/#12/#13).
+
 ```text
 Grill me on my plan to move pacts server-side — the biggest gap in the
 app. Today they are a device-local illusion even in API mode.
@@ -428,6 +454,10 @@ function, the insert idiom, an idempotent sweep, escalation computed never
 stored. Feeds slice 8: the local notice minting is the last thing
 `engine.ts` does. The prompt below is kept as the historical record of what
 was probed — do not copy it into a new session.
+
+**Build status (ADR-0031, 2026-09-16): next — first in the build order.**
+#18 with #19 → #20 → #21 is the PRD to start today. Migration numbers
+quoted in deferred issues reserve nothing; the next free number is yours.
 
 ```text
 Grill me on my plan to move check-ins (seals + goal progress) server-side.
@@ -518,6 +548,9 @@ pattern, and the fact that local-time reminders are not schedulable on
 Hobby. The prompt below is kept as the historical record of what was probed
 — do not copy it into a new session.
 
+**Build status (ADR-0031, 2026-09-16): next — second in the build order,**
+after #20. #32 with #33 → #34.
+
 ```text
 Grill me on my plan to replace the client-side accountability engine with
 server cron — miss detection, breach escalation, and pact settlement.
@@ -602,6 +635,12 @@ are ISO instants rendered by a hand-rolled formatter (Hermes lacks
 carrying its stored copy; the hook is post-commit on `notify`. The prompt
 below is kept as the historical record of what was probed — do not copy it
 into a new session.
+
+**Build status (ADR-0031, 2026-09-16): next — third in the build order.**
+#35 with #36 → #37 → #38; #17 lands before #38. #37 lands without #15
+(`/unblock` does not exist yet, so there is nothing to keep silent) and its
+#25-dependent criterion is moot until deletion lands. Slice 8 is the last
+scheduled slice — the social loop is closed when it ships.
 
 ```text
 Grill me on my plan to back the inbox with the server, including a
@@ -692,6 +731,12 @@ Feeds slice 2: bundle ids and the APNs key live in EAS. Feeds slice 3:
 kept as the historical record of what was probed — do not copy it into a
 new session.
 
+**Build status (ADR-0031, 2026-09-16): deferred.** #43–#48 carry
+`deferred`. Trigger: slice 8 is live and Keepers ask to hear of misses
+without opening the app; needs the owner provisioning in #46 and a dev
+build. The honest local reminder (#48) waits too — today's daily reminder
+stays as it is.
+
 ```text
 Grill me on my plan to take reminders from a single local notification to
 real remote push.
@@ -745,6 +790,8 @@ is stored; no sentinel-to-real rewrite awaits the pacts slice) and replaces
 the CLAUDE.md verification loop with the three-process real-stack workflow.
 The prompt below is kept as the historical record of what was probed — do
 not copy it into a new session.
+
+**Build status (ADR-0031, 2026-09-16): shipped** 2026-07-02 (#8/#9).
 
 ```text
 Grill me on what offline demo mode should become as the backend absorbs

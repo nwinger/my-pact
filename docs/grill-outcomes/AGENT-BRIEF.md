@@ -1,3 +1,7 @@
+> **Historical (2026-09-16).** Grilling is closed by ADR-0031 — every slice is
+> grilled and integrated. This brief records how the 2026-09-14 sessions were
+> run; do not start a new session from it.
+
 # Brief for grill agents (self-answered grilling)
 
 You are running the `grilling` skill on ONE slice prompt from

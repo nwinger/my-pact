@@ -146,6 +146,19 @@ the schema with the client's hardened rules; their endpoints are the next
 step, after which `src/lib/engine.ts` — already narrowed to pacts the
 signed-in user created — retires in favor of server-side cron schedulers.
 
+What ships next is fixed by ADR-0031: the Ledger (#18), then the Sweep on a
+Vercel cron (#32), then server-written notifications (#35), with #17 as
+their discovery-cadence prerequisite. Those three close the social loop — a
+keeper sees every seal and miss, misses are recorded whether or not the
+creator opens the app, and keepers hear about them. Everything else grilled
+on 2026-09-14 — auth hardening, Google/Apple sign-in, profile and settings,
+block authorship and unblock, push — is specified (ADR-0009..0030, PRDs
+#14–#48) but labelled `deferred` until the trigger named in ADR-0031 fires.
+The backend itself is settled: the app is social, so a keeper on another
+phone needs a server to read from; a "no backend" version was never on
+record (ADR-0001), and re-platforming onto client-direct Supabase was
+considered and rejected (ADR-0031).
+
 An earlier version of this section promised that offline demo mode would
 keep working throughout the backend build-out. That promise is withdrawn —
 deliberately, not as doc rot: demo mode is removed (ADR-0004), the app is

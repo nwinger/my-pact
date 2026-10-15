@@ -39,6 +39,14 @@ notifications are still on-device (account-scoped, cleared on sign-out)
 until their endpoints land. The session guard is `Stack.Protected` in
 `src/app/_layout.tsx`.
 
+Build order is fixed by ADR-0031 (`docs/adr/0031-*.md`): the Ledger (#18) →
+the cron Sweep (#32) → server-written notifications (#35), with #17 as
+their prerequisite — only these (and #27, the stub removal) carry
+`ready-for-agent`. Slices 1–4 and 9 are fully specified (ADR-0009..0030 and
+their PRDs) but labelled `deferred`: do not pick them up, and do not build
+their mechanisms early, until the trigger in ADR-0031 fires. Grilling is
+closed — start no new `/grilling` session from `docs/grill-prompts.md`.
+
 ## Architecture notes
 
 - **Routes** (`src/app/`): one auth-guarded stack — signed in: `index` (the
