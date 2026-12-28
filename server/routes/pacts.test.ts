@@ -15,10 +15,10 @@ type WirePact = {
   keeperUserId: string;
   title: string;
   description: string | null;
-  type: 'frequency' | 'goal';
+  type: 'frequency' | 'goal' | 'once';
   status: string;
   startDate: string;
-  endDate: string;
+  endDate: string | null;
   daysOfWeek: number[] | null;
   goalTarget: number | null;
   goalUnit: string | null;
@@ -223,12 +223,12 @@ describe('pact routes', () => {
       expect(status).toBe(400);
     });
 
-    it('mirrors the client validation: title, weekdays, goal fields, duration', async () => {
+    it('refuses terms that make no pact: title, weekdays, goal fields, end', async () => {
       const { creator, keeper } = await seedWitnesses();
       asUser(creator);
 
       const cases: Record<string, unknown>[] = [
-        { title: 'Run' }, // < 5 chars
+        { title: '  ' },
         { title: 'x'.repeat(101) },
         { daysOfWeek: [] }, // frequency with no days
         { daysOfWeek: [7] }, // out of range
@@ -237,8 +237,14 @@ describe('pact routes', () => {
         { type: 'goal', goalTarget: 12, goalUnit: 'x'.repeat(21) },
         { type: 'sprint' }, // unknown shape
         { durationDays: 0 },
-        { durationDays: 366 },
+        { type: 'goal', goalTarget: Number.MAX_VALUE * 2, goalUnit: 'km' }, // Infinity → null
+        { durationDays: 3651 },
         { durationDays: 30.5 },
+        { durationDays: undefined }, // no end must be said, not forgotten
+        { endDate: '2020-01-01' }, // already passed
+        { endDate: '2027-02-30' }, // not a day
+        { endDate: '9999-12-31' }, // over ten years
+        { type: 'once', endDate: null }, // once needs a deadline
         { isMutual: 'yes' }, // must be an actual boolean, never coerced
       ];
       for (const patch of cases) {
@@ -642,162 +648,6 @@ describe('pact routes', () => {
 
       asAnon();
       expect((await api(`/pacts/${gone.id}/cancel`, { method: 'POST' })).status).toBe(401);
-    });
-  });
-
-  describe('POST /pacts/:id/complete — interim goal completion', () => {
-    it('completes an active goal pact durably (a later list read still shows it)', async () => {
-      const { creator, keeper } = await seedWitnesses();
-      const pact = await seedPact({
-        creatorUserId: creator.id,
-        keeperUserId: keeper.id,
-        type: 'goal',
-        daysOfWeek: null,
-        goalTarget: 12,
-        goalUnit: 'books',
-      });
-
-      asUser(creator);
-      expect((await api(`/pacts/${pact.id}/complete`, { method: 'POST' })).status).toBe(200);
-      expect((await listAs(creator)).pacts.find((p) => p.id === pact.id)?.status).toBe('completed');
-      expect((await listAs(keeper)).pacts.find((p) => p.id === pact.id)?.status).toBe('completed');
-    });
-
-    it('rejects the wrong caller (403 keeper/outsider) and the wrong shape (400 frequency)', async () => {
-      const { creator, keeper } = await seedWitnesses();
-      const goal = await seedPact({
-        creatorUserId: creator.id,
-        keeperUserId: keeper.id,
-        type: 'goal',
-        daysOfWeek: null,
-        goalTarget: 5,
-        goalUnit: 'km',
-      });
-      const frequency = await seedPact({ creatorUserId: creator.id, keeperUserId: keeper.id });
-
-      asUser(keeper);
-      expect((await api(`/pacts/${goal.id}/complete`, { method: 'POST' })).status).toBe(403);
-      asUser(creator);
-      expect((await api(`/pacts/${frequency.id}/complete`, { method: 'POST' })).status).toBe(400);
-
-      expect((await listAs(creator)).pacts.every((p) => p.status === 'active')).toBe(true);
-    });
-
-    it('rejects the wrong status (409 once no longer active) and unknown ids (404)', async () => {
-      const { creator, keeper } = await seedWitnesses();
-      const done = await seedPact({
-        creatorUserId: creator.id,
-        keeperUserId: keeper.id,
-        type: 'goal',
-        daysOfWeek: null,
-        goalTarget: 5,
-        goalUnit: 'km',
-        status: 'completed',
-      });
-      asUser(creator);
-      expect((await api(`/pacts/${done.id}/complete`, { method: 'POST' })).status).toBe(409);
-      expect((await api(`/pacts/${randomUUID()}/complete`, { method: 'POST' })).status).toBe(404);
-      asAnon();
-      expect((await api(`/pacts/${done.id}/complete`, { method: 'POST' })).status).toBe(401);
-    });
-  });
-
-  describe('POST /pacts/:id/settle — interim end-of-term settlement', () => {
-    const past = (daysBack: number) => addDaysToKey(todayInTimezone('UTC'), -daysBack);
-
-    async function seedExpiredFrequency(creatorId: string, keeperId: string) {
-      return seedPact({
-        creatorUserId: creatorId,
-        keeperUserId: keeperId,
-        startDate: past(31),
-        endDate: past(2),
-      });
-    }
-
-    it('settles an expired frequency pact to the supplied verdict, durably', async () => {
-      const { creator, keeper } = await seedWitnesses();
-      const kept = await seedExpiredFrequency(creator.id, keeper.id);
-      const broken = await seedExpiredFrequency(creator.id, keeper.id);
-
-      asUser(creator);
-      expect(
-        (await api(`/pacts/${kept.id}/settle`, { method: 'POST', body: { verdict: 'completed' } })).status
-      ).toBe(200);
-      expect(
-        (await api(`/pacts/${broken.id}/settle`, { method: 'POST', body: { verdict: 'incomplete' } })).status
-      ).toBe(200);
-
-      const body = await listAs(creator);
-      expect(body.pacts.find((p) => p.id === kept.id)?.status).toBe('completed');
-      expect(body.pacts.find((p) => p.id === broken.id)?.status).toBe('incomplete');
-    });
-
-    it('rejects a premature settle while the pact still has due days (409)', async () => {
-      const { creator, keeper } = await seedWitnesses();
-      // ends today: today is still a due day, so settling now is premature
-      const endsToday = await seedPact({
-        creatorUserId: creator.id,
-        keeperUserId: keeper.id,
-        startDate: past(29),
-        endDate: todayInTimezone('UTC'),
-      });
-      const stillRunning = await seedPact({ creatorUserId: creator.id, keeperUserId: keeper.id });
-
-      asUser(creator);
-      for (const id of [endsToday.id, stillRunning.id]) {
-        const { status } = await api(`/pacts/${id}/settle`, { method: 'POST', body: { verdict: 'completed' } });
-        expect(status).toBe(409);
-      }
-      expect((await listAs(creator)).pacts.every((p) => p.status === 'active')).toBe(true);
-    });
-
-    it('rejects the wrong caller (403), wrong shape (400 goal), wrong status (409), bad verdict (400)', async () => {
-      const { creator, keeper } = await seedWitnesses();
-      const expired = await seedExpiredFrequency(creator.id, keeper.id);
-
-      asUser(keeper);
-      expect(
-        (await api(`/pacts/${expired.id}/settle`, { method: 'POST', body: { verdict: 'completed' } })).status
-      ).toBe(403);
-
-      asUser(creator);
-      const goal = await seedPact({
-        creatorUserId: creator.id,
-        keeperUserId: keeper.id,
-        type: 'goal',
-        daysOfWeek: null,
-        goalTarget: 5,
-        goalUnit: 'km',
-        startDate: past(31),
-        endDate: past(2),
-      });
-      expect(
-        (await api(`/pacts/${goal.id}/settle`, { method: 'POST', body: { verdict: 'completed' } })).status
-      ).toBe(400);
-
-      expect(
-        (await api(`/pacts/${expired.id}/settle`, { method: 'POST', body: { verdict: 'flawless' } })).status
-      ).toBe(400);
-
-      const cancelled = await seedPact({
-        creatorUserId: creator.id,
-        keeperUserId: keeper.id,
-        startDate: past(31),
-        endDate: past(2),
-        status: 'cancelled',
-      });
-      expect(
-        (await api(`/pacts/${cancelled.id}/settle`, { method: 'POST', body: { verdict: 'completed' } })).status
-      ).toBe(409);
-
-      expect(
-        (await api(`/pacts/${randomUUID()}/settle`, { method: 'POST', body: { verdict: 'completed' } })).status
-      ).toBe(404);
-
-      asAnon();
-      expect(
-        (await api(`/pacts/${expired.id}/settle`, { method: 'POST', body: { verdict: 'completed' } })).status
-      ).toBe(401);
     });
   });
 });

@@ -2,6 +2,7 @@
 
 Date: 2026-09-14
 Status: accepted
+Changed by ADR-0032: a person can report a miss themselves, and a check-in saved offline can replace a miss the Sweep wrote.
 Extended by ADR-0026: the timezone is now PATCHed on launch and foreground and adopted only once the server confirms; profile writes are server-confirmed.
 
 ## Context

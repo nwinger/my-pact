@@ -2,6 +2,7 @@
 
 Date: 2026-09-14
 Status: accepted
+Changed by ADR-0032: pacts are swept under a row lock, and a missing `CRON_SECRET` closes the route instead of stopping the server.
 Amended by ADR-0030: the "local-time reminders need Pro" clause is superseded in effect — the daily reminder stays a local notification planned by the device; no reminder is scheduled server-side on any plan.
 Extends ADR-0013 (the Sweep was device-triggered "until the cron").
 

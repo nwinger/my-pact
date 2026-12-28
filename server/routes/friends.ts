@@ -4,8 +4,10 @@ import { Hono } from 'hono';
 import type { AppEnv } from '../context';
 import { db } from '../db';
 import { friendships, user } from '../db/schema';
+import { copy } from '../lib/notification-copy';
+import { markRead, notify } from '../lib/notifications';
 import { severPactsBetween } from '../lib/severance';
-import { profile } from './shared';
+import { isUuid, profile } from './shared';
 
 export const friends = new Hono<AppEnv>();
 
@@ -146,10 +148,13 @@ friends.post('/requests', async (c) => {
   if (existing) return c.json({ result: 'duplicate' satisfies SendResult });
 
   try {
-    await db.insert(friendships).values({
-      requesterId: me.id,
-      addresseeId: target.id,
-      status: 'pending',
+    await db.transaction(async (tx) => {
+      await tx.insert(friendships).values({
+        requesterId: me.id,
+        addresseeId: target.id,
+        status: 'pending',
+      });
+      await notify(tx, { userId: target.id, copy: copy.friendRequest(me.name), friendId: me.id });
     });
   } catch (e) {
     // Lost the race: the pair index rejected the second insert.
@@ -166,6 +171,7 @@ friends.post('/requests', async (c) => {
  * a removed bond is a tombstone the caller can no longer act on.
  */
 async function loadLiveFriendship(id: string) {
+  if (!isUuid(id)) return null;
   const [row] = await db.select().from(friendships).where(eq(friendships.id, id)).limit(1);
   if (!row || row.deletedAt) return null;
   return row;
@@ -196,10 +202,21 @@ friends.post('/:id/accept', async (c) => {
   // ADR-0002 pair index.
   if (row.status !== 'pending') return c.json({ error: 'Not found' }, 404);
 
-  await db
-    .update(friendships)
-    .set({ status: 'accepted', updatedAt: new Date() })
-    .where(eq(friendships.id, row.id));
+  await db.transaction(async (tx) => {
+    // Conditional on STILL pending, so a double tap can't tell them twice.
+    const accepted = await tx
+      .update(friendships)
+      .set({ status: 'accepted', updatedAt: new Date() })
+      .where(and(eq(friendships.id, row.id), eq(friendships.status, 'pending')))
+      .returning({ id: friendships.id });
+    if (accepted.length === 0) return;
+    await notify(tx, {
+      userId: row.requesterId,
+      copy: copy.friendAccepted(me.name),
+      friendId: me.id,
+    });
+    await markRead(tx, { userId: me.id, type: 'friend_request', friendId: row.requesterId });
+  });
   return c.json({ ok: true });
 });
 
@@ -222,7 +239,8 @@ friends.post('/:id/decline', async (c) => {
   await db
     .update(friendships)
     .set({ status: 'declined', updatedAt: new Date() })
-    .where(eq(friendships.id, row.id));
+    .where(and(eq(friendships.id, row.id), eq(friendships.status, 'pending')));
+  await markRead(db, { userId: me.id, type: 'friend_request', friendId: row.requesterId });
   return c.json({ ok: true });
 });
 

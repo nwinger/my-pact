@@ -28,24 +28,22 @@ backend in `server/` (see `docs/adr/0001-backend-stack.md` and
 (email+password against Better Auth, bearer token in secure storage), the
 client adopts the real server id as `meId` at sign-in (ADR-0005 — domain
 rows never carry the `'u-me'` pre-auth placeholder), the friends graph and
-pacts are server-side (solo pacts: create/list/cancel + interim
-complete/settle; mutual pacts are consent-gated Proposals — pending until
+pacts are server-side (mutual pacts are consent-gated Proposals — pending until
 the Partner accepts and their twin materializes; keeper read access;
 blocking severs live contracts — ADR-0006/0007/0008), and
 `EXPO_PUBLIC_API_URL` is required — put it in `.env` (copy
 `.env.example`). Booting without it fails fast at module load; there is no
-offline or demo fallback. Check-ins and
-notifications are still on-device (account-scoped, cleared on sign-out)
-until their endpoints land. The session guard is `Stack.Protected` in
+offline or demo fallback. The backend also holds check-ins, missed days,
+settlement and notifications, password reset, deletion and Apple/Google
+sign-in (`docs/api.md`, ADR-0032). This Expo app only sends its check-ins
+there; it still shows check-ins and notifications from the device. The session guard is `Stack.Protected` in
 `src/app/_layout.tsx`.
 
-Build order is fixed by ADR-0031 (`docs/adr/0031-*.md`): the Ledger (#18) →
-the cron Sweep (#32) → server-written notifications (#35), with #17 as
-their prerequisite — only these (and #27, the stub removal) carry
-`ready-for-agent`. Slices 1–4 and 9 are fully specified (ADR-0009..0030 and
-their PRDs) but labelled `deferred`: do not pick them up, and do not build
-their mechanisms early, until the trigger in ADR-0031 fires. Grilling is
-closed — start no new `/grilling` session from `docs/grill-prompts.md`.
+`docs/api.md` is the contract for the native apps (`nwinger/pact-native`).
+Change it in the same commit as the route. ADR-0032 records what was built and
+where it differs from ADR-0009..0030; push, email verification and unblocking
+stay `deferred`. Grilling is closed: start no new `/grilling` session from
+`docs/grill-prompts.md`.
 
 ## Architecture notes
 
@@ -65,11 +63,10 @@ closed — start no new `/grilling` session from `docs/grill-prompts.md`.
   hydrated), `runReconcile()` records failed check-ins for missed required
   days and emits breach notifications — for pacts the signed-in user
   *created* only (a kept pact's check-ins live on the creator's device;
-  nothing is fabricated from their absence). Durable status transitions
-  (goal completion, end-of-term settlement) are not flipped locally: the
-  store pushes them through the interim `/pacts/:id/complete` and
-  `/pacts/:id/settle` endpoints, then refreshes. It mirrors the future
-  backend cron jobs — keep its rules in sync with the spec in README.
+  nothing is fabricated from their absence). It draws the phone's own
+  picture only: the server's rules live in `server/lib/ledger.ts` and
+  `server/lib/sweep.ts`, and its calls to the old `/complete` and `/settle`
+  fail quietly.
 - **Design tokens** live in `src/theme/tokens.ts` — colors (ink/paper/pastel
   tints), Fraunces + Quicksand font families, radii, shadows (as `boxShadow`
   strings, supported cross-platform on the new architecture). No hard-coded

@@ -28,6 +28,6 @@ export default defineConfig({
     // jest.retryTimes(2) under CI.
     retry: process.env.CI ? 2 : 0,
     // Close the postgres-js pool after each test file so the worker can exit.
-    setupFiles: ['./server/test/setup.ts'],
+    setupFiles: ['./server/test/env.ts', './server/test/setup.ts'],
   },
 });

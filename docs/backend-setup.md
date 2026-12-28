@@ -42,43 +42,57 @@ npm run db:generate && npm run db:migrate
 - The **bearer plugin** returns the session token in the `set-auth-token`
   response header on sign-in/sign-up. The client stores it (secure storage on
   device) and sends `Authorization: Bearer <token>`.
-- App profile fields (`timezone`, `notificationTime`, `tintIndex`) live on
-  the Better Auth `user` table; `user.name` is the username.
-- `GET /api/users/me` / `PATCH /api/users/me` read/update the profile
-  (PATCH accepts `username`, `timezone`, `notificationTime`).
+- `docs/api.md` is the contract the apps build on.
+- App profile fields live on the Better Auth `user` table; `user.name` is the
+  username.
 
-## Google / Apple login — setup checklist (you)
+## Keys to set up — checklist (you)
 
-The server activates each provider only when its env vars are present
-(`server/auth.ts`); until then the app's social buttons explain they're not
-configured. No code changes needed — fill the credentials and restart.
+The server starts without any of these. Each one turns something on, and
+`GET /api/features` shows what is on. Until then the apps hide it.
 
-### Google
+### Closing the days
 
-1. https://console.cloud.google.com/apis/credentials → create an
-   **OAuth 2.0 Client ID** (type: Web application).
-2. Authorized redirect URI: `<BETTER_AUTH_URL>/api/auth/callback/google`
-   (locally: `http://localhost:8787/api/auth/callback/google`).
-3. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+`CRON_SECRET`: `openssl rand -base64 32`. Vercel sends it by itself to the two
+cron jobs in `vercel.json`. Without it, days are closed only when one of the two
+friends opens the app.
+
+### Mail, for a new password
+
+1. Make an account at https://resend.com, add your domain under **Domains** and
+   put the DNS records it shows at your domain's provider.
+2. Make an API key with sending access: `RESEND_API_KEY`.
+3. `EMAIL_FROM`, for example `Pact <hello@example.com>`, on that domain.
+
+Locally no key is needed: the mail is printed in the terminal.
 
 ### Apple
 
-1. https://developer.apple.com/account/resources/identifiers → create an
-   **App ID** and a **Services ID** (the Services ID becomes
-   `APPLE_CLIENT_ID`), enable "Sign in with Apple".
-2. Create a **Sign in with Apple key**, then generate the client secret JWT
-   (ES256, signed with that key — Apple secrets are JWTs, not static
-   strings). Set it as `APPLE_CLIENT_SECRET`.
-3. Redirect URI: `<BETTER_AUTH_URL>/api/auth/callback/apple`. Apple requires
-   HTTPS — test against a deployed URL, not localhost.
-4. For native sign-in set `APPLE_APP_BUNDLE_IDENTIFIER` to the app's bundle id.
+1. https://developer.apple.com/account/resources/identifiers → the app's
+   **App ID**, turn on **Sign in with Apple**. Its bundle id is
+   `APPLE_APP_BUNDLE_IDENTIFIER`.
+2. **Keys** → new key with **Sign in with Apple** for that App ID. Download the
+   `.p8` file (Apple gives it once). `APPLE_KEY_ID` is the key's id,
+   `APPLE_TEAM_ID` is under Membership, and `APPLE_PRIVATE_KEY` is the file in
+   base64: `base64 -i AuthKey_XXXXXXXXXX.p8`.
+3. For Android: a **Services ID** connected to the App ID, with your API's domain
+   and the return URL `<BETTER_AUTH_URL>/api/social/apple/callback`. Its
+   identifier is `APPLE_SERVICES_ID`. Apple requires HTTPS, so this can't be
+   tried on localhost.
 
-### Client-side wiring (later, with credentials in place)
+Apple is on when the four values in step 1 and 2 are set.
 
-The social flow on native needs an OAuth redirect back into the app
-(`expo-web-browser` + the app scheme, or Better Auth's `@better-auth/expo`
-client). The scaffold keeps the UI in place; wire the buttons to
-`/api/auth/sign-in/social` when the consoles above are set up.
+### Google
+
+https://console.cloud.google.com/apis/credentials → make these OAuth client IDs:
+
+1. **iOS**, with the bundle id.
+2. **Web application**, with no redirect address. Android asks for tokens made
+   for this one.
+3. **Android**, with the package name and the signing key's SHA-1. It isn't sent
+   to the server, but Google requires it to exist.
+
+`GOOGLE_CLIENT_IDS` is the first two, with a comma between. No secret is needed.
 
 ## Deploy to Vercel
 
@@ -93,23 +107,18 @@ client). The scaffold keeps the UI in place; wire the buttons to
    - `BETTER_AUTH_SECRET` — `openssl rand -base64 32`
    - `BETTER_AUTH_URL` — `https://<project>.vercel.app`
    - `CORS_ORIGINS` — comma-separated web origins of the client
-   - the Google/Apple vars above, when ready
+   - the keys in the checklist above, when ready
+
+   Run the migration **before** the new code is deployed, also on later
+   deploys: the server reads the new columns at once.
 4. Point the app at it: `EXPO_PUBLIC_API_URL=https://<project>.vercel.app`.
 
-## Not wired yet (next, in this order — ADR-0031)
+5. Close Supabase's own Data API (Project Settings → Data API), or turn on
+   row-level security. Our tables have no policies and nothing of ours uses it,
+   but with it on, the project's public `anon` key can read them.
 
-1. **Check-ins — the Ledger** (#18): `GET /pacts` carries check-ins,
-   `POST /pacts/:id/check-ins` seals with in-transaction goal completion,
-   `POST /pacts/sweep` records misses and settles from the ledger; the
-   interim `/complete` and `/settle` retire. Until then check-ins are
-   account-local on the device.
-2. **The Cron** (#32): `GET /api/cron/sweep` behind `CRON_SECRET`, two
-   daily Vercel cron jobs; `src/lib/engine.ts` retires.
-3. **Notifications** (#35): server-written rows through one `notify`
-   helper, `GET /notifications` plus read routes; the inbox stops minting
-   rows on the device.
+## Not wired yet
 
-Specified but deferred (ADR-0031 names each trigger): email codes,
-verification, deletion and rate limits (#22); Google / Apple sign-in (#26 —
-the console checklist above is for then); profile hardening (#39); block
-authorship and unblock (#14); push (#43).
+Push (#43), confirming the email address at sign-up and changing it (#22), and
+unblocking (#14). ADR-0032 says what is built and what differs from the older
+ADRs.

@@ -8,9 +8,8 @@ by a friend (the *keeper*). The app drives the loop with daily check-ins
 ("seals"), streaks, and breach notifications.
 
 The app is server-authoritative and online-only for writes (ADR-0004): auth,
-the friends graph and pacts run against the backend, and the remaining
-domain slices (check-ins, notifications) plug in behind the zustand stores
-without touching the screens.
+the friends graph and pacts run against the backend. The backend also has
+check-ins and notifications (`docs/api.md`), which this app doesn't read yet.
 
 ## Features
 
@@ -43,8 +42,8 @@ without touching the screens.
   their absence): missed required days are recorded as failed check-ins,
   breach notifications escalate at 3+ consecutive misses, goal pacts
   complete on reaching target and expired frequency pacts settle as
-  completed/incomplete — both durably, through interim server endpoints
-  (`/pacts/:id/complete`, `/pacts/:id/settle`) followed by a refresh.
+  completed/incomplete. The server now does the same for real (ADR-0032);
+  this engine only draws the phone's own picture.
 - **Streaks & stats** — streak math respects each pact's required weekdays;
   profile shows streak, success rate, seals pressed, pacts made, keeper
   count, witnesses.
@@ -107,8 +106,8 @@ src/
   lib/            date helpers, streak math, scheduler engine, reminders,
                   hydration, api client (api.ts)
   theme/          design tokens (colors, fonts, radii, shadows)
-server/           Hono backend: Better Auth, drizzle schema, /users + /friends
-                  + /pacts routes
+server/           Hono backend: Better Auth, drizzle schema, all routes in
+                  docs/api.md
 api/              Vercel Functions entry (catch-all → the Hono app)
 drizzle/          generated SQL migrations
 supabase/         local Supabase config (`supabase start`, ports 553xx)
@@ -123,44 +122,11 @@ where inactive tab scenes stay visible, and behaves identically on native.
 
 ## Backend status
 
-The backend (Hono + Drizzle/Supabase + Better Auth on Vercel — see
-`docs/adr/0001-backend-stack.md`) now handles auth, the friends graph and
-pacts for real: registration, login, bearer sessions, `GET/PATCH /users/me`,
-witness lookup, the friendship request lifecycle, and pacts —
-create/list/cancel plus two explicitly-interim creator-only transitions
-(`/pacts/:id/complete` for goal pacts, `/pacts/:id/settle` for expired
-frequency pacts) that make status changes durable server facts until the
-cron slice re-authors them. The pacts list serves both roles (created and
-kept) with a counterpart-profile sidecar. Mutual pacts are consent-gated
-Proposals (ADR-0006): a mutual create yields one *pending* row,
-`/pacts/:id/accept` (keeper-only, live friendship required at that moment)
-transactionally materializes the partner's twin with dates re-anchored to
-the accepter's timezone, `/pacts/:id/decline` tombstones it invisibly, a
-creator's cancel on a pending row withdraws it, and cancelling an active
-mutual twin cascades to the partner's active twin (completed twins stand —
-the cascade lives server-side in `server/lib/severance.ts`, reused by the
-block mutation next). Pact sync follows the friends-slice
-idiom — hand-rolled zustand actions; React Query was considered and declined
-(ADR-0008). The remaining domain tables (check-ins, notifications) exist in
-the schema with the client's hardened rules; their endpoints are the next
-step, after which `src/lib/engine.ts` — already narrowed to pacts the
-signed-in user created — retires in favor of server-side cron schedulers.
+The backend (Hono + Drizzle/Supabase + Better Auth on Vercel, see
+`docs/adr/0001-backend-stack.md`) holds everything the native apps need:
+accounts with email, Apple and Google, password reset, deletion, friends,
+pacts, check-ins, missed days, settlement, nudges and the inbox. The contract
+is `docs/api.md`, and the choices behind it are in ADR-0032.
 
-What ships next is fixed by ADR-0031: the Ledger (#18), then the Sweep on a
-Vercel cron (#32), then server-written notifications (#35), with #17 as
-their discovery-cadence prerequisite. Those three close the social loop — a
-keeper sees every seal and miss, misses are recorded whether or not the
-creator opens the app, and keepers hear about them. Everything else grilled
-on 2026-09-14 — auth hardening, Google/Apple sign-in, profile and settings,
-block authorship and unblock, push — is specified (ADR-0009..0030, PRDs
-#14–#48) but labelled `deferred` until the trigger named in ADR-0031 fires.
-The backend itself is settled: the app is social, so a keeper on another
-phone needs a server to read from; a "no backend" version was never on
-record (ADR-0001), and re-platforming onto client-direct Supabase was
-considered and rejected (ADR-0031).
-
-An earlier version of this section promised that offline demo mode would
-keep working throughout the backend build-out. That promise is withdrawn —
-deliberately, not as doc rot: demo mode is removed (ADR-0004), the app is
-API-only, and booting without `EXPO_PUBLIC_API_URL` fails fast instead of
-falling back to mock auth and seeded data.
+The Expo app in this repository is older than that. It sends its check-ins to
+the server, but still shows check-ins, streaks and the inbox from the phone.

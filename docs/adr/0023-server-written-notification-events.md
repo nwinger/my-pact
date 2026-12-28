@@ -2,6 +2,7 @@
 
 Date: 2026-09-14
 Status: accepted
+Changed by ADR-0032: more events, and misses go to the Keeper only.
 Extends ADR-0011 (the two friend events become part of a nine-event
 taxonomy; the row-shape question it left open is answered here). Fulfils
 ADR-0013 and ADR-0022 (the client's interim notice minting retires).

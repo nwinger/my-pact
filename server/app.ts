@@ -5,8 +5,14 @@ import { logger } from 'hono/logger';
 import { auth } from './auth';
 import type { AppEnv } from './context';
 import { env } from './env';
+import { canSendMail } from './lib/mailer';
+import { cron } from './routes/cron';
 import { friends } from './routes/friends';
+import { notificationRoutes } from './routes/notifications';
 import { pactRoutes } from './routes/pacts';
+import { publicRoutes } from './routes/public';
+import { signInMethods } from './routes/sign-in-methods';
+import { social } from './routes/social';
 import { users } from './routes/users';
 
 // Everything lives under /api: Vercel routes only api/ functions, so the
@@ -28,6 +34,24 @@ app.use(
 );
 
 app.get('/health', (c) => c.json({ ok: true }));
+
+// Registered above the session middleware: none of these have a session, and
+// the cron secret must not be read as one.
+app.route('/', publicRoutes);
+app.route('/cron', cron);
+app.route('/social', social);
+
+// Say it plainly when mail isn't set up, the same for every address. Without
+// this the answer would be "check your email" for a mail that never comes.
+app.use('/auth/request-password-reset', async (c, next) => {
+  if (!canSendMail()) {
+    return c.json(
+      { message: 'We can’t send email right now.', code: 'email_unavailable' },
+      503
+    );
+  }
+  await next();
+});
 
 // Better Auth owns /api/auth/* (its default basePath).
 app.on(['POST', 'GET'], '/auth/*', (c) => {
@@ -51,3 +75,5 @@ app.use('*', async (c, next) => {
 app.route('/users', users);
 app.route('/friends', friends);
 app.route('/pacts', pactRoutes);
+app.route('/notifications', notificationRoutes);
+app.route('/sign-in-methods', signInMethods);

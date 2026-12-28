@@ -23,13 +23,42 @@ export const env = {
     process.env.CORS_ORIGINS ??
     'http://localhost:8081,http://localhost:8090,http://localhost:19006'
   ).split(','),
-  google: {
-    clientId: process.env.GOOGLE_CLIENT_ID,
-    clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+  /** Without it the cron route is closed; reads still sweep (ADR-0032). */
+  cronSecret: process.env.CRON_SECRET || (dev ? 'mypact-dev-cron-secret' : undefined),
+  /** Email through Resend. In dev, mail is printed instead (server/lib/mailer.ts). */
+  mail: {
+    apiKey: process.env.RESEND_API_KEY || undefined,
+    from: process.env.EMAIL_FROM || undefined,
   },
-  apple: {
-    clientId: process.env.APPLE_CLIENT_ID,
-    clientSecret: process.env.APPLE_CLIENT_SECRET,
-    appBundleIdentifier: process.env.APPLE_APP_BUNDLE_IDENTIFIER,
-  },
+  /**
+   * Google client IDs whose ID tokens we accept: the iPhone one and the web
+   * one, which Android's Credential Manager uses. Comma-separated.
+   */
+  googleClientIds: list(process.env.GOOGLE_CLIENT_IDS),
+  apple: readApple(),
 };
+
+function list(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+/** Sign in with Apple is on only when all four are set; the key is needed to revoke on delete. */
+function readApple() {
+  const bundleId = process.env.APPLE_APP_BUNDLE_IDENTIFIER;
+  const teamId = process.env.APPLE_TEAM_ID;
+  const keyId = process.env.APPLE_KEY_ID;
+  const privateKey = process.env.APPLE_PRIVATE_KEY;
+  if (!bundleId || !teamId || !keyId || !privateKey) return null;
+  return {
+    bundleId,
+    teamId,
+    keyId,
+    /** the .p8 file, base64-encoded so it fits on one line */
+    privateKey: Buffer.from(privateKey, 'base64').toString('utf8'),
+    /** a Services ID, needed only for Apple on Android */
+    servicesId: process.env.APPLE_SERVICES_ID || undefined,
+  };
+}

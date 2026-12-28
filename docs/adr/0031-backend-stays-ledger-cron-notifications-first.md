@@ -2,6 +2,7 @@
 
 Date: 2026-09-16
 Status: accepted
+Changed by ADR-0032: the three slices, password reset, deletion and Apple/Google sign-in shipped together for the native apps.
 
 ## Context
 

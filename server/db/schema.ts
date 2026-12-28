@@ -6,8 +6,10 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -31,7 +33,8 @@ export const friendshipStatus = pgEnum('friendship_status', [
   'declined',
   'blocked',
 ]);
-export const pactType = pgEnum('pact_type', ['frequency', 'goal']);
+// 'once' is a promise to do one thing before a date: one check-in finishes it.
+export const pactType = pgEnum('pact_type', ['frequency', 'goal', 'once']);
 // 'pending' and 'declined' are the Proposal states (ADR-0006): only MUTUAL
 // pacts ever carry them — a solo pact is never a proposal. They are appended
 // (not inserted in lifecycle order) so drizzle-kit diffs to plain
@@ -45,12 +48,24 @@ export const pactStatus = pgEnum('pact_status', [
   'declined',
 ]);
 export const checkInStatus = pgEnum('check_in_status', ['completed', 'failed']);
+// Appended, never inserted, so drizzle-kit emits ADD VALUE. 'daily_reminder'
+// (the phone plans its own, ADR-0024) and 'pact_completed' (replaced by the
+// neutral 'pact_finished', ADR-0032) are unused; Postgres can't drop a value.
 export const notificationType = pgEnum('notification_type', [
   'daily_reminder',
   'friend_request',
   'friend_accepted',
   'pact_breach',
   'pact_completed',
+  'keeper_named',
+  'pact_proposed',
+  'pact_accepted',
+  'pact_voided',
+  'pact_finished',
+  'progress_added',
+  'miss_corrected',
+  'nudge',
+  'friend_left',
 ]);
 
 const timestamps = {
@@ -104,15 +119,20 @@ export const pacts = pgTable(
     type: pactType('type').notNull(),
     status: pactStatus('status').default('active').notNull(),
     startDate: date('start_date', { mode: 'string' }).notNull(),
-    endDate: date('end_date', { mode: 'string' }).notNull(),
+    /** the last day, included; null = no end */
+    endDate: date('end_date', { mode: 'string' }),
+    /** the end is a date someone chose, so accepting a proposal must not move it */
+    endIsFixed: boolean('end_is_fixed').default(false).notNull(),
     /** frequency pacts: 0 = Sunday … 6 = Saturday; null = every day */
     daysOfWeek: smallint('days_of_week').array(),
-    goalTarget: integer('goal_target'),
+    goalTarget: doublePrecision('goal_target'),
     goalUnit: text('goal_unit'),
     isMutual: boolean('is_mutual').default(false).notNull(),
     /** shared token linking the two twins of a mutual pact */
     mutualPactId: uuid('mutual_pact_id'),
     tintIndex: integer('tint_index').default(0).notNull(),
+    /** when it stopped being active: finished, settled or cancelled */
+    endedAt: timestamp('ended_at', { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -138,8 +158,10 @@ export const checkIns = pgTable(
     progressValue: doublePrecision('progress_value'),
     /** IANA timezone the check-in was recorded in */
     timezone: text('timezone').notNull(),
-    // immutable: no updated_at
+    /** a miss the Sweep recorded, which a late check-in may still correct (ADR-0032) */
+    bySweep: boolean('by_sweep').default(false).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    // unused: the unique index is not partial, so a tombstone would block the day (ADR-0012)
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
   (t) => [uniqueIndex('check_ins_pact_user_date_unique').on(t.pactId, t.userId, t.date)]
@@ -155,11 +177,36 @@ export const notifications = pgTable(
     type: notificationType('type').notNull(),
     title: text('title').notNull(),
     body: text('body').notNull(),
+    /** the parts of the sentence, for an app that writes its own (docs/api.md) */
+    data: jsonb('data').$type<Record<string, unknown>>().default({}).notNull(),
+    /** may lie ahead: the row stays hidden until then (missNotice 'reminder') */
     sentAt: timestamp('sent_at', { withTimezone: true }).defaultNow().notNull(),
     readAt: timestamp('read_at', { withTimezone: true }),
     pactId: uuid('pact_id').references(() => pacts.id, { onDelete: 'set null' }),
     friendId: text('friend_id').references(() => user.id, { onDelete: 'set null' }),
+    // unused: nothing in the inbox is taken back (ADR-0024)
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
   (t) => [index('notifications_user_idx').on(t.userId, t.readAt)]
 );
+
+/** One nudge per pact per day; the key is the whole rule. */
+export const nudges = pgTable(
+  'nudges',
+  {
+    pactId: uuid('pact_id')
+      .notNull()
+      .references(() => pacts.id, { onDelete: 'cascade' }),
+    /** the creator's local day */
+    date: date('date', { mode: 'string' }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.pactId, t.date] })]
+);
+
+/** Fixed-window counters behind server/lib/rate-limit.ts (ADR-0017). */
+export const requestLimits = pgTable('request_limits', {
+  key: text('key').primaryKey(),
+  count: integer('count').notNull(),
+  windowStart: timestamp('window_start', { withTimezone: true }).notNull(),
+});

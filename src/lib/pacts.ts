@@ -10,7 +10,7 @@
 
 import type { ApiProfile } from '@/lib/api';
 import { profileToUser } from '@/lib/friends';
-import type { Pact, PactStatus, PactType, User } from '@/store/types';
+import type { Pact, PactStatus, User } from '@/store/types';
 
 /**
  * One pact on the wire: the flat server row with real user ids (ADR-0005).
@@ -23,10 +23,11 @@ export type ApiPact = {
   keeperUserId: string;
   title: string;
   description: string | null;
-  type: PactType;
+  type: 'frequency' | 'goal' | 'once';
   status: PactStatus;
   startDate: string;
-  endDate: string;
+  /** The last day; `null` runs until someone ends it. */
+  endDate: string | null;
   daysOfWeek: number[] | null;
   goalTarget: number | null;
   goalUnit: string | null;
@@ -45,7 +46,12 @@ export type PactsPayload = {
   counterparts: ApiProfile[];
 };
 
-/** Project one wire pact onto the client's `Pact` shape (null → undefined). */
+/**
+ * Project one wire pact onto the client's `Pact` shape (null → undefined).
+ * This app has no screens for one-time or open-ended pacts, which the native
+ * apps can make (ADR-0032): it shows them as a goal of 1, and as ending in a
+ * year that never comes.
+ */
 export function apiPactToPact(p: ApiPact): Pact {
   return {
     id: p.id,
@@ -53,12 +59,12 @@ export function apiPactToPact(p: ApiPact): Pact {
     keeperUserId: p.keeperUserId,
     title: p.title,
     description: p.description ?? undefined,
-    type: p.type,
+    type: p.type === 'once' ? 'goal' : p.type,
     status: p.status,
     startDate: p.startDate,
-    endDate: p.endDate,
+    endDate: p.endDate ?? '9999-12-31',
     daysOfWeek: p.daysOfWeek ?? undefined,
-    goalTarget: p.goalTarget ?? undefined,
+    goalTarget: p.type === 'once' ? 1 : (p.goalTarget ?? undefined),
     goalUnit: p.goalUnit ?? undefined,
     isMutual: p.isMutual,
     mutualPactId: p.mutualPactId ?? undefined,

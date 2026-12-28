@@ -2,6 +2,7 @@
 
 Date: 2026-09-14
 Status: accepted
+Changed by ADR-0032: built for the native apps, with ID tokens for Google too and a web page for Apple on Android.
 Deferred by ADR-0031: accepted, not scheduled — ships with slice 2 (#26) after slice 1, before store submission. #27 (delete the stub) is not deferred.
 
 ## Context

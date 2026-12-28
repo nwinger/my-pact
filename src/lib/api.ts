@@ -261,6 +261,15 @@ export async function cancelPactApi(token: string, pactId: string): Promise<void
   await call(`/pacts/${pactId}/cancel`, { method: 'POST', token });
 }
 
+/** POST /pacts/:id/check-ins — the creator marks a day as kept; repeating it is safe. */
+export async function checkInApi(
+  token: string,
+  pactId: string,
+  body: { date: string; checkedAt: string; progressValue?: number }
+): Promise<void> {
+  await call(`/pacts/${pactId}/check-ins`, { method: 'POST', token, body });
+}
+
 /** POST /pacts/:id/complete — interim: the creator completes a goal pact. */
 export async function completePactApi(token: string, pactId: string): Promise<void> {
   await call(`/pacts/${pactId}/complete`, { method: 'POST', token });
