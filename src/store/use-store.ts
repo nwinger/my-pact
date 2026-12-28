@@ -8,6 +8,7 @@ import {
   acceptPactApi,
   blockFriendApi,
   cancelPactApi,
+  checkInApi,
   completePactApi,
   createPactApi,
   declineFriendApi,
@@ -199,6 +200,18 @@ export const useStore = create<State>()(
           progressValue: opts?.progressValue,
         };
         const nextCheckIns = [...checkIns, entry];
+
+        // The server records a miss for every due day it has no check-in for
+        // (ADR-0032), so it has to hear about this one. The device's own copy
+        // stays as it was: a failed call is not retried.
+        const session = useAuth.getState().token;
+        if (session) {
+          void checkInApi(session, pactId, {
+            date,
+            checkedAt: new Date().toISOString(),
+            progressValue: opts?.progressValue,
+          }).catch(() => {});
+        }
 
         // Goal pacts complete the moment the target is reached. The flip is
         // optimistic for instant feedback; the durable fact is the interim

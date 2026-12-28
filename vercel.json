@@ -1,5 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": ""
+  "buildCommand": "",
+  "crons": [
+    { "path": "/api/cron/sweep", "schedule": "0 1 * * *" },
+    { "path": "/api/cron/sweep", "schedule": "0 9 * * *" }
+  ]
 }

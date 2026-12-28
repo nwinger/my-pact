@@ -35,6 +35,32 @@ describe('GET /users/me (session-guarded profile route)', () => {
       timezone: 'UTC',
       notificationTime: '08:00',
       tintIndex: 0,
+      deleted: false,
+      remindersEnabled: true,
+      missNotice: 'now',
+      needsName: false,
+      signInMethods: [],
     });
+  });
+
+  it('PATCH stores the notification choices and refuses anything else', async () => {
+    asUser(me);
+    const patch = (body: unknown) => api('/users/me', { method: 'PATCH', body });
+    const saved = await patch({ remindersEnabled: false, missNotice: 'reminder', username: '  Åse   Li ' });
+    expect(await saved.json()).toMatchObject({
+      remindersEnabled: false,
+      missNotice: 'reminder',
+      username: 'Åse Li',
+      notificationTime: '08:00',
+    });
+    for (const body of [
+      { remindersEnabled: 'no' },
+      { missNotice: 'later' },
+      { username: 'Al' },
+      { username: 'Deleted' },
+      { tintIndex: 2 },
+    ]) {
+      expect((await patch(body)).status, JSON.stringify(body)).toBe(400);
+    }
   });
 });

@@ -17,6 +17,8 @@ import { pacts } from '../db/schema';
  * the pair inside its own transaction (ADR-0007, issue #13).
  */
 
+type PactRow = typeof pacts.$inferSelect;
+
 /** A drizzle handle the cascade can write through: the db or a transaction. */
 export type DbHandle = typeof db | Parameters<Parameters<(typeof db)['transaction']>[0]>[0];
 
@@ -29,21 +31,26 @@ export type DbHandle = typeof db | Parameters<Parameters<(typeof db)['transactio
  * the caller's read and this write (and, for the twin, a completed / settled
  * / already-cancelled state) stands untouched. Solo pacts — no
  * `mutualPactId` — skip the cascade entirely.
+ *
+ * Returns the rows it did cancel. It never notifies: only the cancel route
+ * tells anyone, so a block stays silent (ADR-0023).
  */
 export async function voidActivePact(
   handle: DbHandle,
   row: { id: string; mutualPactId: string | null }
-): Promise<void> {
+): Promise<{ voidedIds: string[] }> {
   const now = new Date();
-  await handle
+  const own = await handle
     .update(pacts)
-    .set({ status: 'cancelled', updatedAt: now })
-    .where(and(eq(pacts.id, row.id), eq(pacts.status, 'active'), isNull(pacts.deletedAt)));
+    .set({ status: 'cancelled', endedAt: now, updatedAt: now })
+    .where(and(eq(pacts.id, row.id), eq(pacts.status, 'active'), isNull(pacts.deletedAt)))
+    .returning({ id: pacts.id });
+  const voidedIds = own.map((r) => r.id);
 
   if (row.mutualPactId) {
-    await handle
+    const twins = await handle
       .update(pacts)
-      .set({ status: 'cancelled', updatedAt: now })
+      .set({ status: 'cancelled', endedAt: now, updatedAt: now })
       .where(
         and(
           eq(pacts.mutualPactId, row.mutualPactId),
@@ -51,8 +58,11 @@ export async function voidActivePact(
           eq(pacts.status, 'active'),
           isNull(pacts.deletedAt)
         )
-      );
+      )
+      .returning({ id: pacts.id });
+    voidedIds.push(...twins.map((r) => r.id));
   }
+  return { voidedIds };
 }
 
 /**
@@ -75,21 +85,41 @@ export async function voidActivePact(
  * pair predicate and stand untouched.
  */
 export async function severPactsBetween(handle: DbHandle, a: string, b: string): Promise<void> {
-  const betweenPair = or(
-    and(eq(pacts.creatorUserId, a), eq(pacts.keeperUserId, b)),
-    and(eq(pacts.creatorUserId, b), eq(pacts.keeperUserId, a))
+  await severPactsWhere(
+    handle,
+    or(
+      and(eq(pacts.creatorUserId, a), eq(pacts.keeperUserId, b)),
+      and(eq(pacts.creatorUserId, b), eq(pacts.keeperUserId, a))
+    )
   );
+}
 
+/**
+ * Sever every live contract a user is part of, with anyone: what a deleted
+ * account leaves behind (ADR-0016). Returns the pacts that were active.
+ */
+export function severPactsInvolving(handle: DbHandle, userId: string): Promise<PactRow[]> {
+  return severPactsWhere(
+    handle,
+    or(eq(pacts.creatorUserId, userId), eq(pacts.keeperUserId, userId))
+  );
+}
+
+async function severPactsWhere(
+  handle: DbHandle,
+  scope: ReturnType<typeof or>
+): Promise<PactRow[]> {
   await handle
     .update(pacts)
     .set({ status: 'declined', updatedAt: new Date() })
-    .where(and(betweenPair, eq(pacts.status, 'pending'), isNull(pacts.deletedAt)));
+    .where(and(scope, eq(pacts.status, 'pending'), isNull(pacts.deletedAt)));
 
   const active = await handle
-    .select({ id: pacts.id, mutualPactId: pacts.mutualPactId })
+    .select()
     .from(pacts)
-    .where(and(betweenPair, eq(pacts.status, 'active'), isNull(pacts.deletedAt)));
+    .where(and(scope, eq(pacts.status, 'active'), isNull(pacts.deletedAt)));
   for (const row of active) {
     await voidActivePact(handle, row);
   }
+  return active;
 }

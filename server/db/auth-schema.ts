@@ -5,7 +5,9 @@ import {
   timestamp,
   boolean,
   integer,
+  bigint,
   index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -22,6 +24,9 @@ export const user = pgTable("user", {
   timezone: text("timezone").default("UTC"),
   notificationTime: text("notification_time").default("08:00"),
   tintIndex: integer("tint_index").default(0),
+  remindersEnabled: boolean("reminders_enabled").default(true),
+  missNotice: text("miss_notice").default("now"),
+  deletedAt: timestamp("deleted_at"),
 });
 
 export const session = pgTable(
@@ -64,7 +69,12 @@ export const account = pgTable(
       .$onUpdate(() => /* @__PURE__ */ new Date())
       .notNull(),
   },
-  (table) => [index("account_userId_idx").on(table.userId)],
+  (table) => [
+    index("account_userId_idx").on(table.userId),
+    // By hand, so keep it when this file is generated again: one Apple or
+    // Google identity belongs to one person (server/lib/identity.ts).
+    uniqueIndex("account_provider_account_unique").on(table.providerId, table.accountId),
+  ],
 );
 
 export const verification = pgTable(
@@ -82,6 +92,13 @@ export const verification = pgTable(
   },
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
+
+export const rateLimit = pgTable("rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+});
 
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),

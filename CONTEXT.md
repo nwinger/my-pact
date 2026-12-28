@@ -65,9 +65,9 @@ not the general bond.
 ## Pact
 
 **Pact**:
-A time-boxed commitment to a habit, made by its Creator and witnessed by a
-Keeper. Two shapes: frequency (check in on chosen weekdays) and goal (log
-progress toward a target). _Avoid_: "habit" for the stored record — the habit
+A commitment made by its Creator and witnessed by a Keeper, with a last day or
+without one. Three shapes: frequency (check in on chosen weekdays), goal (log
+progress toward a target) and once (one thing, done before a last day). _Avoid_: "habit" for the stored record — the habit
 is the behavior; the pact is the contract around it.
 
 **Creator**:
@@ -112,8 +112,8 @@ same step. _Avoid_: "confirmed", "activated" — the account works before
 verification; only the graph is closed to it.
 
 **Code**:
-The six-digit one-time code that proves an email-owned action (verification,
-password reset, email change). Typed into the app, it expires in ten minutes
+The six-digit one-time code planned for verification and email change (not
+built; password reset uses a link, ADR-0032). Typed into the app, it expires in ten minutes
 and dies after three wrong attempts. _Avoid_: "link", "magic link"; "token"
 belongs to the session.
 
@@ -139,11 +139,10 @@ a social method to an existing user only when both sides are verified
 (Better Auth's row is an `account`; the user is the identity).
 
 **Provisional username**:
-The Username the server derives for a social sign-up (from the provider's
-given name, else the email local-part, else `signer-xxxx`) so the account is
-valid before the user picks their own name in Settings. It passes the same
-display-name rule as a typed one. _Avoid_: "display name" as something
-different — it is the same `username` field, merely unchosen.
+The Username the server takes from Apple or Google at a social sign-up. When
+they give none that fits it stays empty and `needsName` is true, so the app
+asks for one (ADR-0032). _Avoid_: "display name" as something separate from the
+Username.
 
 **Relay address**:
 The `@privaterelay.appleid.com` address Apple issues when a user hides their
@@ -187,8 +186,9 @@ proposals are the contract speaking, not reminders. _Avoid_:
 
 **Check-in**:
 One row in a pact's Ledger for one calendar day — either a Seal or a Miss.
-Immutable and unique per (pact, user, day); there is no un-seal, no edit and
-no backfill. _Avoid_: "log entry", "record" for the stored row.
+Unique per (pact, user, day), and the first answer stands. One exception: a
+seal saved offline can replace a Miss the Sweep wrote (ADR-0032). _Avoid_:
+"log entry", "record" for the stored row.
 
 **Seal**:
 A `completed` check-in: the Creator marking a due day done while the day is
@@ -197,8 +197,8 @@ _Avoid_: "check-off", "tick".
 
 **Miss**:
 A `failed` check-in: a required day that closed without a seal, recorded by
-the Sweep — never by a person. A miss is final. _Avoid_: "skip" (a rest day
-is not a miss).
+the Sweep, or an open day the person says they didn't make. _Avoid_: "skip" (a
+rest day is not a miss).
 
 **Ledger**:
 Every seal and miss of a pact, in date order — the complete, immutable
@@ -224,11 +224,10 @@ day's openness.
 
 **Sweep**:
 The pass that closes the books: records a Miss for every closed due day
-without a seal and settles pacts whose term has closed. Server code with two
-triggers and one author: the Cron runs it for every Creator with an active
-pact, and a Creator's own device runs it for their pacts on launch as the
-fast path. Safe to run any number of times, from either trigger, overlapping
-or not. _Avoid_: "reconcile" (the old engine's word), "engine", "scheduler".
+without a seal and settles pacts whose term has closed. Runs when either side
+reads their pacts or inbox, and from the Cron. Safe to run any number of times,
+overlapping or not. _Avoid_: "reconcile" (the old engine's word), "engine",
+"scheduler".
 
 **Cron**:
 The scheduled server trigger of the Sweep — Vercel cron jobs calling
@@ -250,11 +249,9 @@ its target. _Avoid_: "expire" for the verdict.
 **Notification**:
 One inbox row: an event about the record, written by the server inside the
 transaction of the change it announces, with its copy composed there and
-stored as written. Immutable except for its read state. Nine events earn
-one: a friend request and its acceptance, being named Keeper, a Proposal
-and its acceptance, a pact voided by its Creator, misses, and the two
-settlement verdicts. _Avoid_: "notice" (the old device-minted word),
-"alert", "push" for the stored row (a push is how a row may travel).
+stored as written. Immutable except for its read state. The events are listed
+in `docs/api.md`. _Avoid_: "notice" (the old device-minted word), "alert",
+"push" for the stored row (a push is how a row may travel).
 
 **Inbox**:
 The newest hundred of a user's Notifications, newest first — a log of what
@@ -270,11 +267,9 @@ request or a Proposal reads its row; nothing else reads itself. _Avoid_:
 "new", "pending" for a row.
 
 **Nudge**:
-The Keeper's side of an accountability Notification — a miss, a settlement,
-a completion on a pact they witness. It exists only when the Ledger recorded
-the event; the Keeper is never told anything the record does not hold.
-_Avoid_: "reminder" (that is the daily local notification, which writes no
-row).
+A tap on the shoulder from the Keeper to the Creator while today is still
+open, once a day per pact. _Avoid_: "reminder" (that is the daily local
+notification, which writes no row).
 
 **Reminder**:
 The daily local notification at the user's notification time, planned by

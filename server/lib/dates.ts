@@ -59,3 +59,70 @@ export function daySpanOfKeys(start: string, end: string): number {
   };
   return Math.round((toUtc(end) - toUtc(start)) / 86_400_000);
 }
+
+/** The local clock in `timezone`: today's key and minutes past midnight. */
+export function localClock(
+  timezone: string,
+  now: Date = new Date()
+): { dateKey: string; minutes: number } {
+  const read = (timeZone: string) => {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(now);
+    const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    return part('hour') * 60 + part('minute');
+  };
+  let minutes: number;
+  try {
+    minutes = read(timezone);
+  } catch {
+    minutes = read('UTC');
+  }
+  return { dateKey: todayInTimezone(timezone, now), minutes };
+}
+
+/** Yesterday stays open this many minutes past midnight (ADR-0012). */
+const GRACE_MINUTES = 30;
+
+/**
+ * The open days, newest first: today, and yesterday until 00:30. The one
+ * definition of "open" — a day before these is closed (ADR-0012).
+ */
+export function openDays(timezone: string, now: Date = new Date()): string[] {
+  const { dateKey, minutes } = localClock(timezone, now);
+  return minutes < GRACE_MINUTES ? [dateKey, addDaysToKey(dateKey, -1)] : [dateKey];
+}
+
+/** 0 = Sunday … 6 = Saturday. */
+export function weekdayOfKey(key: string): number {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+/** True for a real calendar day written as YYYY-MM-DD. */
+export function isDateKey(value: unknown): value is string {
+  return (
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && addDaysToKey(value, 0) === value
+  );
+}
+
+/**
+ * The instant when a local clock in `timezone` shows `key` at `time` (HH:MM).
+ * Two passes settle the offset on days when the clock changes; a time that
+ * the change skips lands within the hour, which is fine for a notice.
+ */
+export function instantOf(key: string, time: string, timezone: string): Date {
+  const [y, m, d] = key.split('-').map(Number);
+  const [hh, mm] = time.split(':').map(Number);
+  const wanted = Date.UTC(y, m - 1, d, hh, mm);
+  let guess = wanted;
+  for (let pass = 0; pass < 2; pass++) {
+    const { dateKey, minutes } = localClock(timezone, new Date(guess));
+    const [gy, gm, gd] = dateKey.split('-').map(Number);
+    guess += wanted - Date.UTC(gy, gm - 1, gd, 0, minutes);
+  }
+  return new Date(guess);
+}

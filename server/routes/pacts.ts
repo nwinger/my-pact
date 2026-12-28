@@ -1,14 +1,18 @@
 import { randomUUID } from 'node:crypto';
 
-import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { Hono } from 'hono';
 
 import type { AppEnv } from '../context';
 import { db } from '../db';
-import { friendships, pacts, user } from '../db/schema';
-import { addDaysToKey, daySpanOfKeys, todayInTimezone } from '../lib/dates';
+import { checkIns, friendships, nudges, pacts, user } from '../db/schema';
+import { addDaysToKey, daySpanOfKeys, isDateKey, openDays, todayInTimezone } from '../lib/dates';
+import { dueDaysThrough, isDueDay, isReached, outcome, totalProgress } from '../lib/ledger';
+import { copy } from '../lib/notification-copy';
+import { markRead, notify, withdrawMissNotice } from '../lib/notifications';
 import { voidActivePact } from '../lib/severance';
-import { profile } from './shared';
+import { entriesOf, finish, lockPact, notifyMiss, sweepFor } from '../lib/sweep';
+import { isUuid, profile } from './shared';
 
 export const pactRoutes = new Hono<AppEnv>();
 
@@ -16,10 +20,9 @@ type PactRow = typeof pacts.$inferSelect;
 
 /**
  * One pact on the wire: the flat row with real user ids (ADR-0005). The
- * client's normalizer (src/lib/pacts.ts) owns the projection onto the domain
- * `Pact` shape, so keep this in lockstep with its `ApiPact` type.
+ * shape is a contract with the apps, written down in docs/api.md.
  */
-function wirePact(p: PactRow) {
+function wirePact(p: PactRow, nudgedToday = false) {
   return {
     id: p.id,
     creatorUserId: p.creatorUserId,
@@ -36,6 +39,19 @@ function wirePact(p: PactRow) {
     isMutual: p.isMutual,
     mutualPactId: p.mutualPactId,
     tintIndex: p.tintIndex,
+    endedAt: p.endedAt?.toISOString() ?? null,
+    nudgedToday,
+  };
+}
+
+function wireCheckIn(c: typeof checkIns.$inferSelect) {
+  return {
+    id: c.id,
+    pactId: c.pactId,
+    userId: c.userId,
+    date: c.date,
+    status: c.status,
+    progressValue: c.progressValue,
   };
 }
 
@@ -54,10 +70,16 @@ function wirePact(p: PactRow) {
  * a keeper is not necessarily still a friend (ADR-0007: contracts stand
  * after removal), so the friends graph alone cannot supply these profiles.
  * No single-pact GET exists — the detail screen reads the client cache.
+ *
+ * `checkIns` is the ledger of every listed pact, the same for both roles:
+ * naming a keeper is the consent to be seen (ADR-0012). Days that have closed
+ * are swept first, so what is returned is never behind (ADR-0032).
  */
 pactRoutes.get('/', async (c) => {
   const me = c.get('user');
   if (!me) return c.json({ error: 'Unauthorized' }, 401);
+
+  await sweepFor(me.id);
 
   const rows = await db
     .select()
@@ -78,7 +100,24 @@ pactRoutes.get('/', async (c) => {
     ? await db.select().from(user).where(inArray(user.id, counterpartIds))
     : [];
 
-  return c.json({ pacts: rows.map(wirePact), counterparts: counterpartRows.map(profile) });
+  const ids = rows.map((p) => p.id);
+  const ledger = ids.length
+    ? await db.select().from(checkIns).where(inArray(checkIns.pactId, ids)).orderBy(asc(checkIns.date))
+    : [];
+  const nudgeRows = ids.length
+    ? await db.select().from(nudges).where(inArray(nudges.pactId, ids))
+    : [];
+  const zones = new Map([me, ...counterpartRows].map((u) => [u.id, u.timezone ?? 'UTC']));
+  const nudgedToday = (p: PactRow) => {
+    const today = todayInTimezone(zones.get(p.creatorUserId) ?? 'UTC');
+    return nudgeRows.some((n) => n.pactId === p.id && n.date === today);
+  };
+
+  return c.json({
+    pacts: rows.map((p) => wirePact(p, nudgedToday(p))),
+    counterparts: counterpartRows.map(profile),
+    checkIns: ledger.map(wireCheckIn),
+  });
 });
 
 const DAY_RANGE = [0, 1, 2, 3, 4, 5, 6];
@@ -121,14 +160,15 @@ async function hasLiveAcceptedFriendship(a: string, b: string): Promise<boolean>
  * pending. The dates below are provisional for a proposal: acceptance
  * re-anchors them to the accepter's today, preserving the span.
  *
- * Guards mirror the client's create-form validation (title ≥ 5 chars,
- * frequency needs days, goal needs target + unit) plus the commitment-time
+ * Three shapes (ADR-0032): frequency (weekdays), goal (a number to reach) and
+ * once (one thing before a date). Guards: a title, the terms the shape needs,
+ * an end that leaves something to do, plus the commitment-time
  * rule (ADR-0007): the named keeper — witness or Partner — must be a live
  * accepted friend right now.
  *
- * The server authors all dates: the client sends only `durationDays`;
- * startDate = today in the *creator's* stored IANA timezone and
- * endDate = start + duration − 1, so an n-day pact spans exactly n due days.
+ * startDate is always today in the *creator's* stored IANA timezone. The end
+ * is what the person chose: `endDate` (the last day, included), `endDate:
+ * null` (no end), or `durationDays`, where end = start + duration − 1.
  */
 pactRoutes.post('/', async (c) => {
   const me = c.get('user');
@@ -144,6 +184,7 @@ pactRoutes.post('/', async (c) => {
     keeperUserId?: unknown;
     isMutual?: unknown;
     durationDays?: unknown;
+    endDate?: unknown;
     tintIndex?: unknown;
   };
   try {
@@ -157,8 +198,8 @@ pactRoutes.post('/', async (c) => {
   }
   const isMutual = body.isMutual === true;
 
-  if (typeof body.title !== 'string' || body.title.trim().length < 5 || body.title.trim().length > 100) {
-    return c.json({ error: 'A pact deserves a title of 5–100 characters.' }, 400);
+  if (typeof body.title !== 'string' || body.title.trim().length < 1 || body.title.trim().length > 100) {
+    return c.json({ error: 'A pact needs a title of 1–100 characters.' }, 400);
   }
   const title = body.title.trim();
 
@@ -170,8 +211,8 @@ pactRoutes.post('/', async (c) => {
     description = body.description.trim() || null;
   }
 
-  if (body.type !== 'frequency' && body.type !== 'goal') {
-    return c.json({ error: 'A pact is either a frequency or a goal pact.' }, 400);
+  if (body.type !== 'frequency' && body.type !== 'goal' && body.type !== 'once') {
+    return c.json({ error: 'A pact is a frequency, a goal or a once pact.' }, 400);
   }
   const type = body.type;
 
@@ -189,9 +230,9 @@ pactRoutes.post('/', async (c) => {
       return c.json({ error: 'A frequency pact needs at least one weekday (0 = Sunday … 6 = Saturday).' }, 400);
     }
     daysOfWeek = [...new Set(days as number[])].sort((a, b) => a - b);
-  } else {
-    if (typeof body.goalTarget !== 'number' || !Number.isInteger(body.goalTarget) || body.goalTarget < 1) {
-      return c.json({ error: 'A goal pact needs a whole-number target of at least 1.' }, 400);
+  } else if (type === 'goal') {
+    if (typeof body.goalTarget !== 'number' || !Number.isFinite(body.goalTarget) || body.goalTarget <= 0) {
+      return c.json({ error: 'A goal pact needs a target above 0.' }, 400);
     }
     if (typeof body.goalUnit !== 'string' || body.goalUnit.trim().length === 0 || body.goalUnit.trim().length > 20) {
       return c.json({ error: 'A goal pact needs a unit of 1–20 characters.' }, 400);
@@ -200,13 +241,19 @@ pactRoutes.post('/', async (c) => {
     goalUnit = body.goalUnit.trim();
   }
 
+  const startDate = todayInTimezone(me.timezone ?? 'UTC');
+  const end = readEnd(body, startDate);
+  if ('error' in end) return c.json({ error: end.error }, 400);
+  const { endDate, endIsFixed } = end;
+  if (type === 'once' && endDate === null) {
+    return c.json({ error: 'A one-time pact needs a last day.' }, 400);
+  }
   if (
-    typeof body.durationDays !== 'number' ||
-    !Number.isInteger(body.durationDays) ||
-    body.durationDays < 1 ||
-    body.durationDays > 365
+    type === 'frequency' &&
+    endDate !== null &&
+    dueDaysThrough({ type, startDate, endDate, daysOfWeek }, endDate).length === 0
   ) {
-    return c.json({ error: 'Pacts run 1–365 days.' }, 400);
+    return c.json({ error: 'None of the chosen weekdays come before the last day.' }, 400);
   }
 
   // Tint is client-chosen at creation; renderers apply their own modulo.
@@ -233,12 +280,8 @@ pactRoutes.post('/', async (c) => {
     return c.json({ error: 'Your keeper must be an accepted friend.' }, 400);
   }
 
-  const startDate = todayInTimezone(me.timezone ?? 'UTC');
-  const endDate = addDaysToKey(startDate, body.durationDays - 1);
-
-  const [row] = await db
-    .insert(pacts)
-    .values({
+  const row = await db.transaction(async (tx) => {
+    const [created] = await tx.insert(pacts).values({
       creatorUserId: me.id,
       keeperUserId,
       title,
@@ -249,20 +292,52 @@ pactRoutes.post('/', async (c) => {
       status: isMutual ? 'pending' : 'active',
       startDate,
       endDate,
+      endIsFixed,
       daysOfWeek,
       goalTarget,
       goalUnit,
       isMutual,
       mutualPactId: isMutual ? randomUUID() : null,
       tintIndex,
-    })
-    .returning();
+    }).returning();
+    await notify(tx, {
+      userId: keeperUserId,
+      copy: (isMutual ? copy.pactProposed : copy.keeperNamed)(me.name, title, endDate),
+      pactId: created.id,
+      friendId: me.id,
+    });
+    return created;
+  });
 
   return c.json({ pact: wirePact(row) }, 201);
 });
 
+/** Ten years: "choose the length yourself", with a ceiling so a slip of the finger can't make a pact of 3000 years. */
+const MAX_DAYS = 3650;
+
+/** The chosen end of a new pact, from `endDate` or `durationDays`. */
+function readEnd(
+  body: { endDate?: unknown; durationDays?: unknown },
+  startDate: string
+): { endDate: string | null; endIsFixed: boolean } | { error: string } {
+  if (body.endDate === null) return { endDate: null, endIsFixed: true };
+  if (body.endDate !== undefined) {
+    if (!isDateKey(body.endDate)) return { error: 'endDate must be YYYY-MM-DD, or null for no end.' };
+    const span = daySpanOfKeys(startDate, body.endDate);
+    if (span < 0) return { error: 'The last day has already passed.' };
+    if (span >= MAX_DAYS) return { error: 'A pact can last ten years at most. Choose no end date instead.' };
+    return { endDate: body.endDate, endIsFixed: true };
+  }
+  const days = body.durationDays;
+  if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > MAX_DAYS) {
+    return { error: `Send endDate, or durationDays from 1 to ${MAX_DAYS}.` };
+  }
+  return { endDate: addDaysToKey(startDate, days - 1), endIsFixed: false };
+}
+
 /** Load a pact by id, or null when missing or soft-deleted (both 404). */
 async function loadLivePact(id: string): Promise<PactRow | null> {
+  if (!isUuid(id)) return null;
   const [row] = await db.select().from(pacts).where(eq(pacts.id, id)).limit(1);
   if (!row || row.deletedAt) return null;
   return row;
@@ -281,8 +356,9 @@ async function loadLivePact(id: string): Promise<PactRow | null> {
  * twin (same terms, same `mutualPactId`, roles swapped) and flips the
  * pending row active — one commit, so the pair can never end up half born.
  * Dates re-anchor to the moment of consent: start = today in the ACCEPTER's
- * stored IANA timezone, end preserves the span inferred from the provisional
- * dates. Both twins carry the same re-anchored keys (each partner meets
+ * stored IANA timezone. An end given as a length keeps its span; an end given
+ * as a date (or no end) stays as proposed, because "until 31 January" is part
+ * of what was agreed (ADR-0032). Both twins carry the same re-anchored keys (each partner meets
  * deadlines in their own local day) — the Partner never wakes up already on
  * day 3 of 30, and the proposer accrued nothing while it hung pending.
  */
@@ -303,7 +379,18 @@ pactRoutes.post('/:id/accept', async (c) => {
   }
 
   const startDate = todayInTimezone(me.timezone ?? 'UTC');
-  const endDate = addDaysToKey(startDate, daySpanOfKeys(row.startDate, row.endDate));
+  const endDate =
+    row.endIsFixed || row.endDate === null
+      ? row.endDate
+      : addDaysToKey(startDate, daySpanOfKeys(row.startDate, row.endDate));
+  const nothingLeft =
+    endDate !== null &&
+    (endDate < startDate ||
+      (row.type === 'frequency' &&
+        dueDaysThrough({ ...row, startDate, endDate }, endDate).length === 0));
+  if (nothingLeft) {
+    return c.json({ error: 'The last day of this pact has passed.', code: 'expired' }, 409);
+  }
   const now = new Date();
 
   // The flip is conditional on the row STILL being pending, so a concurrent
@@ -328,6 +415,7 @@ pactRoutes.post('/:id/accept', async (c) => {
       status: 'active',
       startDate,
       endDate,
+      endIsFixed: row.endIsFixed,
       daysOfWeek: row.daysOfWeek,
       goalTarget: row.goalTarget,
       goalUnit: row.goalUnit,
@@ -335,6 +423,13 @@ pactRoutes.post('/:id/accept', async (c) => {
       mutualPactId: row.mutualPactId,
       tintIndex: row.tintIndex,
     });
+    await notify(tx, {
+      userId: row.creatorUserId,
+      copy: copy.pactAccepted(me.name, row.title),
+      pactId: row.id,
+      friendId: me.id,
+    });
+    await markRead(tx, { userId: me.id, type: 'pact_proposed', pactId: row.id });
     materialized = true;
   });
   if (!materialized) {
@@ -375,6 +470,7 @@ pactRoutes.post('/:id/decline', async (c) => {
   if (declined.length === 0) {
     return c.json({ error: 'Only a pending proposal can be declined.' }, 409);
   }
+  await markRead(db, { userId: me.id, type: 'pact_proposed', pactId: row.id });
   return c.json({ ok: true });
 });
 
@@ -419,81 +515,222 @@ pactRoutes.post('/:id/cancel', async (c) => {
     return c.json({ error: 'Only an active pact can be broken.' }, 409);
   }
 
-  await db.transaction((tx) => voidActivePact(tx, row));
+  await db.transaction(async (tx) => {
+    const { voidedIds } = await voidActivePact(tx, row);
+    // A sweep or a second tap got there first: nothing was ended here.
+    if (!voidedIds.includes(row.id)) return;
+    await notify(tx, {
+      userId: row.keeperUserId,
+      copy: copy.pactVoided(me.name, row.title, voidedIds.length > 1),
+      pactId: row.id,
+      friendId: me.id,
+    });
+  });
   return c.json({ ok: true });
 });
 
+/** A check-in that was saved offline may arrive this late. */
+const LATE_DAYS = 7;
+/** A phone clock may run this far ahead of ours. */
+const CLOCK_SKEW_MS = 5 * 60_000;
+
 /**
- * POST /pacts/:id/complete — CREATOR-ONLY, goal pacts only: active →
- * completed, durably (the status must not un-happen on refresh).
+ * POST /pacts/:id/check-ins — CREATOR-ONLY: answer one day, `completed` (kept)
+ * or `failed` ("I didn't make it", frequency pacts only: they alone owe days).
  *
- * EXPLICITLY INTERIM (issue #11): check-ins are still on-device, so the
- * server cannot verify the target was reached — the trust is bounded to a
- * creator lying about their own pact, the power they already hold. The cron
- * slice re-authors or retires this endpoint.
+ * The day must be open (ADR-0012), with one opening: the app keeps a check-in
+ * while the phone is offline and says "your run is saved". So `checkedAt`, the
+ * moment of the tap, is trusted for seven days if the day was open then. Such
+ * a late answer replaces a miss the Sweep wrote — never one the person
+ * reported — and settles the pact again if it had ended (ADR-0032).
+ *
+ * Otherwise the first answer stands: a repeat returns it with `created: false`.
  */
-pactRoutes.post('/:id/complete', async (c) => {
+pactRoutes.post('/:id/check-ins', async (c) => {
   const me = c.get('user');
   if (!me) return c.json({ error: 'Unauthorized' }, 401);
 
-  const row = await loadLivePact(c.req.param('id'));
-  if (!row) return c.json({ error: 'Not found' }, 404);
-  if (row.creatorUserId !== me.id) return c.json({ error: 'Forbidden' }, 403);
-  if (row.type !== 'goal') {
-    return c.json({ error: 'Only goal pacts complete on reaching their target.' }, 400);
-  }
-  if (row.status !== 'active') {
-    return c.json({ error: 'Only an active pact can complete.' }, 409);
-  }
-
-  await db
-    .update(pacts)
-    .set({ status: 'completed', updatedAt: new Date() })
-    .where(eq(pacts.id, row.id));
-  return c.json({ ok: true });
-});
-
-/**
- * POST /pacts/:id/settle — CREATOR-ONLY, frequency pacts only, and only once
- * the pact is past its end date *in the creator's timezone*: active → the
- * client-supplied verdict (completed | incomplete). Settling early is 409 —
- * the contract still has due days.
- *
- * EXPLICITLY INTERIM, same trust bound as /complete: without synced check-ins
- * the server cannot compute the 80%-kept rule itself. The cron slice
- * re-authors or retires this endpoint.
- */
-pactRoutes.post('/:id/settle', async (c) => {
-  const me = c.get('user');
-  if (!me) return c.json({ error: 'Unauthorized' }, 401);
-
-  let body: { verdict?: unknown };
+  let body: { date?: unknown; status?: unknown; progressValue?: unknown; checkedAt?: unknown };
   try {
     body = await c.req.json();
   } catch {
-    return c.json({ error: 'A valid JSON body with a verdict is required.' }, 400);
+    return c.json({ error: 'A valid JSON body with a date is required.' }, 400);
   }
-  if (body.verdict !== 'completed' && body.verdict !== 'incomplete') {
-    return c.json({ error: 'The verdict is either completed or incomplete.' }, 400);
+
+  const loaded = await loadLivePact(c.req.param('id'));
+  if (!loaded) return c.json({ error: 'Not found' }, 404);
+  if (loaded.creatorUserId !== me.id) return c.json({ error: 'Forbidden' }, 403);
+
+  const { date } = body;
+  if (!isDateKey(date)) return c.json({ error: 'date must be YYYY-MM-DD.' }, 400);
+  const status = body.status ?? 'completed';
+  if (status !== 'completed' && status !== 'failed') {
+    return c.json({ error: 'status is completed or failed.' }, 400);
   }
+  if (status === 'failed' && loaded.type !== 'frequency') {
+    return c.json({ error: 'Only a pact with fixed days can have a missed day.' }, 400);
+  }
+  let amount: number | null = null;
+  if (loaded.type === 'goal') {
+    const value = body.progressValue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+      return c.json({ error: 'progressValue must be above 0.' }, 400);
+    }
+    amount = value;
+  } else if (body.progressValue !== undefined && body.progressValue !== null) {
+    return c.json({ error: 'Only a goal pact takes a progressValue.' }, 400);
+  }
+  let checkedAt: Date | null = null;
+  if (body.checkedAt !== undefined && body.checkedAt !== null) {
+    checkedAt = typeof body.checkedAt === 'string' ? new Date(body.checkedAt) : new Date(NaN);
+    if (Number.isNaN(checkedAt.getTime())) {
+      return c.json({ error: 'checkedAt must be an ISO time.' }, 400);
+    }
+  }
+
+  const now = new Date();
+  const timezone = me.timezone ?? 'UTC';
+  const open = openDays(timezone, now);
+  if (date > open[0]) {
+    return c.json({ error: 'That day hasn’t started yet.', code: 'day_not_started' }, 409);
+  }
+  const late = !open.includes(date);
+  if (late) {
+    const age = checkedAt ? now.getTime() - checkedAt.getTime() : Infinity;
+    const wasOpen =
+      checkedAt !== null &&
+      age >= -CLOCK_SKEW_MS &&
+      age <= LATE_DAYS * 86_400_000 &&
+      openDays(timezone, checkedAt).includes(date);
+    if (!wasOpen) {
+      return c.json({ error: 'That day has closed.', code: 'day_closed' }, 409);
+    }
+  }
+
+  const result = await db.transaction(async (tx) => {
+    const pact = await lockPact(tx, loaded.id);
+    if (!pact) return { gone: true as const };
+
+    const [existing] = (await entriesOf(tx, pact.id)).filter((e) => e.date === date);
+    const correctable = existing?.bySweep === true && status === 'completed';
+    if (existing && !(late && correctable)) return { checkIn: existing, pact, created: false };
+
+    // A late answer may meet a pact that has settled; anything else needs a live one.
+    const settled = pact.status === 'completed' || pact.status === 'incomplete';
+    if (pact.status !== 'active' && !(late && settled)) {
+      return { conflict: { error: 'This pact isn’t running.', code: 'not_active' } };
+    }
+    if (date < pact.startDate || (pact.endDate !== null && date > pact.endDate)) {
+      return { conflict: { error: 'That day is outside the pact.', code: 'outside_pact' } };
+    }
+    if (pact.type === 'frequency' && !isDueDay(pact, date)) {
+      return { conflict: { error: 'Nothing is due that day.', code: 'not_a_due_day' } };
+    }
+    if (isReached(pact, await entriesOf(tx, pact.id))) {
+      return { conflict: { error: 'This pact is already finished.', code: 'not_active' } };
+    }
+
+    const [checkIn] = existing
+      ? await tx
+          .update(checkIns)
+          .set({ status, bySweep: false })
+          .where(eq(checkIns.id, existing.id))
+          .returning()
+      : await tx
+          .insert(checkIns)
+          .values({ pactId: pact.id, userId: me.id, date, status, progressValue: amount, timezone })
+          .returning();
+    const entries = await entriesOf(tx, pact.id);
+
+    if (status === 'failed') {
+      await notifyMiss(tx, pact, me, [date], entries, now);
+    } else if (existing && !(await withdrawMissNotice(tx, pact.id, date))) {
+      await notify(tx, {
+        userId: pact.keeperUserId,
+        copy: copy.missCorrected(me.name, pact.title, date),
+        pactId: pact.id,
+        friendId: me.id,
+      });
+    }
+
+    const end = outcome(pact, entries, open);
+    if (end && pact.status === 'active' && isReached(pact, entries)) {
+      return { checkIn, pact: await finish(tx, pact, end, now, 'keeper'), created: true };
+    }
+    if (end && settled) {
+      // Same end, counted again. Nobody is told twice unless the outcome changed.
+      if (end.status === pact.status) return { checkIn, pact, created: true };
+      return { checkIn, pact: await finish(tx, pact, end, now, 'keeper'), created: true };
+    }
+    if (pact.type === 'goal') {
+      await notify(tx, {
+        userId: pact.keeperUserId,
+        copy: copy.progressAdded(me.name, {
+          title: pact.title,
+          date,
+          amount: amount!,
+          total: totalProgress(entries),
+          target: pact.goalTarget!,
+          unit: pact.goalUnit!,
+        }),
+        pactId: pact.id,
+        friendId: me.id,
+      });
+    }
+    return { checkIn, pact, created: true };
+  });
+
+  if ('gone' in result) return c.json({ error: 'Not found' }, 404);
+  if ('conflict' in result) return c.json(result.conflict, 409);
+  return c.json(
+    {
+      checkIn: wireCheckIn(result.checkIn),
+      pact: wirePact(result.pact),
+      created: result.created,
+    },
+    result.created ? 201 : 200
+  );
+});
+
+/**
+ * POST /pacts/:id/nudge — KEEPER-ONLY, once per day (the creator's day), and
+ * only while today still waits for an answer. The primary key on `nudges` is
+ * the once-a-day rule, so two quick taps send one.
+ */
+pactRoutes.post('/:id/nudge', async (c) => {
+  const me = c.get('user');
+  if (!me) return c.json({ error: 'Unauthorized' }, 401);
 
   const row = await loadLivePact(c.req.param('id'));
   if (!row) return c.json({ error: 'Not found' }, 404);
-  if (row.creatorUserId !== me.id) return c.json({ error: 'Forbidden' }, 403);
-  if (row.type !== 'frequency') {
-    return c.json({ error: 'Only frequency pacts settle by verdict.' }, 400);
-  }
+  if (row.keeperUserId !== me.id) return c.json({ error: 'Forbidden' }, 403);
   if (row.status !== 'active') {
-    return c.json({ error: 'Only an active pact can settle.' }, 409);
-  }
-  const today = todayInTimezone(me.timezone ?? 'UTC');
-  if (row.endDate >= today) {
-    return c.json({ error: 'This pact hasn’t run its course yet.' }, 409);
+    return c.json({ error: 'This pact isn’t running.', code: 'not_active' }, 409);
   }
 
-  await db
-    .update(pacts)
-    .set({ status: body.verdict, updatedAt: new Date() })
-    .where(eq(pacts.id, row.id));
+  const [creator] = await db.select().from(user).where(eq(user.id, row.creatorUserId));
+  const today = todayInTimezone(creator.timezone ?? 'UTC');
+  const answered = (await entriesOf(db, row.id)).some((e) => e.date === today);
+  const inTerm = today >= row.startDate && (row.endDate === null || today <= row.endDate);
+  if (answered || !inTerm || (row.type === 'frequency' && !isDueDay(row, today))) {
+    return c.json({ error: 'Nothing is open today.', code: 'nothing_open' }, 409);
+  }
+
+  const sent = await db.transaction(async (tx) => {
+    const inserted = await tx
+      .insert(nudges)
+      .values({ pactId: row.id, date: today })
+      .onConflictDoNothing()
+      .returning();
+    if (inserted.length === 0) return false;
+    await notify(tx, {
+      userId: row.creatorUserId,
+      copy: copy.nudge(me.name, row.title),
+      pactId: row.id,
+      friendId: me.id,
+    });
+    return true;
+  });
+  if (!sent) return c.json({ error: 'One nudge a day.', code: 'already_nudged' }, 409);
   return c.json({ ok: true });
 });
