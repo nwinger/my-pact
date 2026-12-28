@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { inArray } from 'drizzle-orm';
 import { vi } from 'vitest';
@@ -6,7 +6,7 @@ import { vi } from 'vitest';
 import { app } from '../app';
 import { auth } from '../auth';
 import { db } from '../db';
-import { friendships, pacts, user } from '../db/schema';
+import { friendships, pacts, pushDevices, session, user } from '../db/schema';
 
 type NewUser = typeof user.$inferInsert;
 type UserRow = typeof user.$inferSelect;
@@ -95,6 +95,21 @@ export async function seedUser(overrides: Partial<NewUser> = {}): Promise<UserRo
     .returning();
   createdUserIds.push(row.id);
   return row;
+}
+
+/** A phone that gets push: a session row (the one `asUser` pretends to have, unless named) and its token. */
+export async function seedPhone(
+  u: UserRow,
+  over: Partial<typeof pushDevices.$inferInsert> & { expiresAt?: Date } = {}
+): Promise<string> {
+  const { expiresAt = new Date(Date.now() + 3_600_000), ...device } = over;
+  const id = device.sessionId ?? `test-session-${u.id}`;
+  await db
+    .insert(session)
+    .values({ id, userId: u.id, token: `token-of-${id}`, expiresAt, updatedAt: new Date() });
+  const token = randomBytes(32).toString('hex');
+  await db.insert(pushDevices).values({ sessionId: id, platform: 'ios', token, ...device });
+  return device.token ?? token;
 }
 
 /** Register a friendship id so cleanupCreated() removes it before its users. */

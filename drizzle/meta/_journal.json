@@ -29,6 +29,13 @@
       "when": 1798463444645,
       "tag": "0003_native_apps",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798499623016,
+      "tag": "0004_push",
+      "breakpoints": true
     }
   ]
 }

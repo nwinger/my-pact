@@ -1,8 +1,7 @@
 # ADR 0028: Push rides the Expo push service through one hand-rolled client; a push token belongs to a session; dead tokens are pruned from tickets and a daily receipts cron; no web push
 
 Date: 2026-09-14
-Status: accepted
-Deferred by ADR-0031: accepted, not scheduled — ships with slice 9 (#43) once slice 8 is live and Keepers ask to hear of misses without opening the app.
+Status: replaced by ADR-0033, which goes straight to Apple. "A push token belongs to a session" and "no web push" still hold.
 
 ## Context
 

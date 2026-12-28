@@ -40,9 +40,9 @@ there; it still shows check-ins and notifications from the device. The session g
 `src/app/_layout.tsx`.
 
 `docs/api.md` is the contract for the native apps (`nwinger/pact-native`).
-Change it in the same commit as the route. ADR-0032 records what was built and
-where it differs from ADR-0009..0030; push, email verification and unblocking
-stay `deferred`. Grilling is closed: start no new `/grilling` session from
+Change it in the same commit as the route. ADR-0032 and 0033 (push to iPhones)
+record what was built and where it differs from ADR-0009..0030; push to
+Android, email verification and unblocking stay `deferred`. Grilling is closed: start no new `/grilling` session from
 `docs/grill-prompts.md`.
 
 ## Architecture notes

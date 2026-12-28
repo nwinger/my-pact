@@ -2,6 +2,7 @@
 
 Date: 2026-12-28
 Status: accepted
+Changed by ADR-0033: push is built, and the cron runs every 15 minutes.
 Changes parts of ADR-0012, 0013, 0014, 0016, 0018, 0019, 0021, 0023 and 0031. Each point below names the one it changes.
 
 ## Context

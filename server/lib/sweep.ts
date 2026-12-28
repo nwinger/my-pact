@@ -13,6 +13,7 @@ import {
 } from './ledger';
 import { copy } from './notification-copy';
 import { missNoticeTime, notify } from './notifications';
+import { deliver } from './push';
 import type { DbHandle } from './severance';
 
 /**
@@ -27,12 +28,15 @@ export type SweepResult = { misses: number; settled: number; failed: string[] };
 type UserRow = typeof user.$inferSelect;
 type Due = { pact: PactRow; creator: UserRow };
 
-/** Sweep every active pact this person made or holds. */
-export function sweepFor(userId: string, now = new Date()): Promise<SweepResult> {
-  return sweepWhere(or(eq(pacts.creatorUserId, userId), eq(pacts.keeperUserId, userId)), now);
+/** Sweep every active pact this person made or holds, and push what the others should hear. */
+export async function sweepFor(userId: string, now = new Date()): Promise<SweepResult> {
+  const scope = or(eq(pacts.creatorUserId, userId), eq(pacts.keeperUserId, userId));
+  const result = await sweepWhere(scope, now);
+  if (result.misses + result.settled > 0) await deliver();
+  return result;
 }
 
-/** Sweep everyone. */
+/** Sweep everyone. The cron route pushes afterwards. */
 export function sweepAll(now = new Date()): Promise<SweepResult> {
   return sweepWhere(undefined, now);
 }

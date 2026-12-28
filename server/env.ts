@@ -36,6 +36,7 @@ export const env = {
    */
   googleClientIds: list(process.env.GOOGLE_CLIENT_IDS),
   apple: readApple(),
+  applePush: readApplePush(),
 };
 
 function list(value: string | undefined): string[] {
@@ -56,9 +57,23 @@ function readApple() {
     bundleId,
     teamId,
     keyId,
-    /** the .p8 file, base64-encoded so it fits on one line */
-    privateKey: Buffer.from(privateKey, 'base64').toString('utf8'),
+    privateKey: readKeyFile(privateKey),
     /** a Services ID, needed only for Apple on Android */
     servicesId: process.env.APPLE_SERVICES_ID || undefined,
   };
+}
+
+/** Push to iPhones is on when all four are set. The key may be the same one as for Sign in with Apple. */
+function readApplePush() {
+  const bundleId = process.env.APPLE_APP_BUNDLE_IDENTIFIER;
+  const teamId = process.env.APPLE_TEAM_ID;
+  const keyId = process.env.APPLE_PUSH_KEY_ID;
+  const privateKey = process.env.APPLE_PUSH_PRIVATE_KEY;
+  if (!bundleId || !teamId || !keyId || !privateKey) return null;
+  return { bundleId, teamId, keyId, privateKey: readKeyFile(privateKey) };
+}
+
+/** A .p8 file, base64-encoded so it fits on one line. */
+function readKeyFile(value: string): string {
+  return Buffer.from(value, 'base64').toString('utf8');
 }

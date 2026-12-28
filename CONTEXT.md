@@ -281,17 +281,15 @@ reminder".
 
 **Push**:
 A Notification's knock on a signed-in device: the row's title and body,
-sent once through the Expo push service after the row's transaction
-commits, to every Push token of the recipient's live Sessions. A knock,
-not a record — nothing is stored for it, a lost knock loses nothing, and
-the row is what the Inbox shows. An open app swallows the knock and
+sent once, straight to Apple, after the row's transaction commits, to
+every Push token of the recipient's live Sessions. A knock, not a record —
+the row only notes that it went out, a lost knock loses nothing, and the
+row is what the Inbox shows. Quiet at night. An open app swallows the knock and
 refreshes instead. _Avoid_: "push notification" for the stored row (that is
 the Notification); "alert".
 
 **Push token**:
-The Expo push token a signed-in device registers on every launch and
-foreground. It belongs to the device's Session — sign-out, password change,
-reset and account deletion take it with them — and is pruned when Expo
-reports the device gone. A device that has refused notifications holds
-none. _Avoid_: "device token" (the native FCM/APNs token, which the app
-never stores), "subscription".
+The address Apple gives a signed-in phone, which the app sends to the
+server. It belongs to the phone's Session — sign-out, password change,
+reset and account deletion take it with them — and is deleted when Apple
+reports the phone gone. _Avoid_: "subscription".
