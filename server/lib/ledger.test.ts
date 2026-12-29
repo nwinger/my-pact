@@ -109,4 +109,10 @@ describe('outcome', () => {
     expect(outcome(once, [kept('2027-03-05')], ['2027-03-05'])?.status).toBe('completed');
     expect(outcome(once, [], after)?.status).toBe('incomplete');
   });
+
+  it('ends a one-time pact when the person says it didn’t happen, and no other shape', () => {
+    const miss = [missed('2027-03-10')];
+    expect(outcome(pact({ type: 'once' }), miss, ['2027-03-10'])?.status).toBe('incomplete');
+    expect(outcome(pact(), miss, ['2027-03-10'])).toBeNull();
+  });
 });
