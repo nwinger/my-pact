@@ -6,11 +6,13 @@ import { auth } from './auth';
 import type { AppEnv } from './context';
 import { env } from './env';
 import { canSendMail } from './lib/mailer';
+import { deliver } from './lib/push';
 import { cron } from './routes/cron';
 import { friends } from './routes/friends';
 import { notificationRoutes } from './routes/notifications';
 import { pactRoutes } from './routes/pacts';
 import { publicRoutes } from './routes/public';
+import { pushRoutes } from './routes/push';
 import { signInMethods } from './routes/sign-in-methods';
 import { social } from './routes/social';
 import { users } from './routes/users';
@@ -72,8 +74,16 @@ app.use('*', async (c, next) => {
   await next();
 });
 
+// What people do here is news to someone else. Its push goes out after the
+// commit and before the answer, because Vercel may stop us once we have answered.
+app.on('POST', ['/friends/*', '/pacts/*', '/users/me/delete'], async (c, next) => {
+  await next();
+  if (c.res.ok) await deliver();
+});
+
 app.route('/users', users);
 app.route('/friends', friends);
 app.route('/pacts', pactRoutes);
 app.route('/notifications', notificationRoutes);
+app.route('/push', pushRoutes);
 app.route('/sign-in-methods', signInMethods);

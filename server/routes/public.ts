@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 
 import { env } from '../env';
 import { canSendMail } from '../lib/mailer';
+import { canPush } from '../lib/push';
 
 /** Routes for people who aren't signed in. */
 export const publicRoutes = new Hono();
@@ -17,6 +18,7 @@ publicRoutes.get('/features', (c) =>
       'miss_notice',
       'delete_account',
       'sign_in_methods',
+      ...(canPush() ? ['push'] : []),
       ...(canSendMail() ? ['password_reset'] : []),
       ...(env.apple ? ['apple'] : []),
       ...(env.apple?.servicesId ? ['apple_web'] : []),

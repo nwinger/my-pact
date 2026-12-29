@@ -1,5 +1,6 @@
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 
+import { db } from '../db';
 import { notifications, type user } from '../db/schema';
 import { addDaysToKey, instantOf } from './dates';
 import type { Copy, NotificationType } from './notification-copy';
@@ -80,6 +81,24 @@ export async function withdrawMissNotice(
     )
     .returning({ id: notifications.id });
   return withdrawn.length > 0;
+}
+
+/** What a person may see: their own rows, once the time to tell has come. */
+export const visibleTo = (userId: string) =>
+  and(eq(notifications.userId, userId), lte(notifications.sentAt, sql`now()`));
+
+/** The inbox is the newest 100 (ADR-0024). */
+export const newestVisible = (userId: string) =>
+  db
+    .select()
+    .from(notifications)
+    .where(visibleTo(userId))
+    .orderBy(desc(notifications.sentAt), desc(notifications.id))
+    .limit(100);
+
+/** Unread in the inbox: the number on the app's icon, the same as the app counts itself. */
+export async function countUnread(userId: string): Promise<number> {
+  return (await newestVisible(userId)).filter((n) => !n.readAt).length;
 }
 
 export function wireNotification(n: typeof notifications.$inferSelect) {

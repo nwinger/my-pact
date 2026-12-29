@@ -52,7 +52,7 @@ check-ins and notifications (`docs/api.md`), which this app doesn't read yet.
   friend preselected as keeper.
 - **Notifications** — all five spec types in the inbox with unread badges and
   deep links; a daily local reminder fires at the user's notification time
-  (expo-notifications; remote push via FCM arrives with the real backend).
+  (expo-notifications). The server pushes to the native iPhone app only (ADR-0033).
 - **Settings** — username, notification time, reminder toggle, sign out.
   The timezone follows the device automatically and is kept in sync with
   the server.

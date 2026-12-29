@@ -1,7 +1,7 @@
 # Pact API
 
 What the iPhone and Android apps can call. Base path `/api`. JSON in and out.
-Decisions behind it: [ADR-0032](adr/0032-backend-for-the-native-apps.md).
+Decisions behind it: [ADR-0032](adr/0032-backend-for-the-native-apps.md) and, for push, [ADR-0033](adr/0033-push-goes-straight-to-apple.md).
 
 - **Session:** send `Authorization: Bearer <token>`. Every answer that signs someone in carries the token in the `set-auth-token` header. A session lasts 90 days from last use.
 - **Origin:** native apps send `expo-origin: mypact://` on `/auth/*` calls, or no `Origin` header at all.
@@ -13,7 +13,7 @@ Decisions behind it: [ADR-0032](adr/0032-backend-for-the-native-apps.md).
 `GET /features` (no session) → `{ features: string[] }`
 
 Always there: `check_ins`, `once`, `open_end`, `nudge`, `miss_notice`, `delete_account`, `sign_in_methods`.
-Only when the keys are set on the server: `password_reset`, `apple`, `apple_web` (Apple on Android), `google`.
+Only when the keys are set on the server: `password_reset`, `apple`, `apple_web` (Apple on Android), `google`, `push` (to iPhones).
 
 ## Account
 
@@ -125,8 +125,30 @@ A finished pact is `completed` or `incomplete`. For `frequency` the line is 80 %
 | `nudge` | the one who made the pact | `name, title` |
 | `friend_left` | every friend | `name, titles` |
 
-`missNotice: "reminder"` holds back `pact_breach` until the person's `notificationTime` the day after the missed day. There is no push yet, so the app sees new rows when it asks.
+`missNotice: "reminder"` holds back `pact_breach` until the person's `notificationTime` the day after the missed day. The push waits with it.
+
+## Push
+
+Every row in the inbox is also pushed to the phones the person is signed in on.
+
+`PUT /push/device` `{ platform: "ios", token, environment? }` → `{ ok }`
+
+- `token` is the device token in hex. `environment` is `"production"` (when left out) or `"sandbox"`, for an app run from Xcode.
+- Send it after signing in and whenever iOS gives a new one. It is safe to repeat. There is one per session, and it goes with the session: after signing out there is nothing to remove, and after a new password it must be sent again.
+- 503 `push_unavailable` when the server has no keys. `push` in `/features` says so beforehand.
+
+What the phone gets:
+
+```
+{ aps: { alert: { title, body }, badge, "thread-id", "interruption-level", sound? },
+  id, type, pactId, friendId }
+```
+
+- `id` is the row in the inbox. `title` and `body` are the row's own; a very long `body` is cut. A tap goes where the row would go.
+- `badge` is the number of unread rows among the newest 100.
+- News of something that was done comes at once. News of a day that closed comes within about half an hour, and what `missNotice: "reminder"` held back within a quarter of an hour of the person's reminder time.
+- From 22 to 7 where the person is, it comes with no sound and no banner (`passive`). Not so for a `nudge`, or for a `pact_breach` with `missNotice: "reminder"`.
 
 ## Cron
 
-`GET /cron/sweep` with `Authorization: Bearer <CRON_SECRET>` closes days for everyone. Vercel calls it twice a day, for people whose friends don't open the app.
+`GET /cron/sweep` with `Authorization: Bearer <CRON_SECRET>` closes days for everyone. It also pushes what is due and what failed before. Vercel calls it every 15 minutes.

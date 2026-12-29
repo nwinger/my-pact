@@ -1,18 +1,14 @@
-import { and, desc, eq, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 
 import type { AppEnv } from '../context';
 import { db } from '../db';
 import { notifications } from '../db/schema';
-import { wireNotification } from '../lib/notifications';
+import { newestVisible, visibleTo, wireNotification } from '../lib/notifications';
 import { sweepFor } from '../lib/sweep';
 import { isUuid } from './shared';
 
 export const notificationRoutes = new Hono<AppEnv>();
-
-/** What the caller may see: their own rows, once the time to tell has come. */
-const visibleTo = (userId: string) =>
-  and(eq(notifications.userId, userId), lte(notifications.sentAt, sql`now()`));
 
 /**
  * GET /notifications — the newest 100 (ADR-0024). Closed days are swept
@@ -23,12 +19,7 @@ notificationRoutes.get('/', async (c) => {
   if (!me) return c.json({ error: 'Unauthorized' }, 401);
 
   await sweepFor(me.id);
-  const rows = await db
-    .select()
-    .from(notifications)
-    .where(visibleTo(me.id))
-    .orderBy(desc(notifications.sentAt), desc(notifications.id))
-    .limit(100);
+  const rows = await newestVisible(me.id);
   return c.json({ notifications: rows.map(wireNotification) });
 });
 

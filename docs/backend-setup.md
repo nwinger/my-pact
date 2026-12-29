@@ -53,9 +53,10 @@ The server starts without any of these. Each one turns something on, and
 
 ### Closing the days
 
-`CRON_SECRET`: `openssl rand -base64 32`. Vercel sends it by itself to the two
-cron jobs in `vercel.json`. Without it, days are closed only when one of the two
-friends opens the app.
+`CRON_SECRET`: `openssl rand -base64 32`. Vercel sends it by itself with the
+schedule in `vercel.json`, every 15 minutes. Without it, days are closed only
+when one of the two friends opens the app, and push has nothing to tell until
+then.
 
 ### Mail, for a new password
 
@@ -82,6 +83,18 @@ Locally no key is needed: the mail is printed in the terminal.
 
 Apple is on when the four values in step 1 and 2 are set.
 
+### Push to iPhones
+
+1. The same **App ID** as above: turn on **Push Notifications**.
+2. **Keys** → new key with **Apple Push Notifications service (APNs)**, for both
+   sandbox and production. `APPLE_PUSH_KEY_ID` is its id and
+   `APPLE_PUSH_PRIVATE_KEY` the `.p8` file in base64, as above. One key can have
+   both services; then the two pairs have the same values.
+
+Push is on when these two, `APPLE_APP_BUNDLE_IDENTIFIER` and `APPLE_TEAM_ID` are
+set. It needs `CRON_SECRET` too, to tell about days nobody looks in on. Locally
+no key is needed: the push is printed in the terminal.
+
 ### Google
 
 https://console.cloud.google.com/apis/credentials → make these OAuth client IDs:
@@ -98,8 +111,15 @@ https://console.cloud.google.com/apis/credentials → make these OAuth client ID
 
 1. Vercel project on this repo. `vercel.json` disables framework detection;
    only `api/[[...route]].ts` is deployed (one function serving all of
-   `/api/*`).
-2. Create a Supabase cloud project; run migrations against it:
+   `/api/*`). Put it on a Pro team. Function use and builds are billed there,
+   and the team's monthly credit pays first. The schedule is about 3,000 runs a
+   month, well under a dollar. Vercel keeps it off on preview branches; leave it
+   so. To be sure of the cost, give the project its own budget under **Spend
+   Management** and turn on **Pause production**: at the budget the API stops,
+   and only this project. The function runs in Stockholm (`regions` in
+   `vercel.json`), next to the database.
+2. Create a Supabase cloud project in Stockholm (`eu-north-1`). In another
+   region, change `regions` in `vercel.json` too. Run migrations against it:
    `DATABASE_URL=<direct-connection-url> npm run db:migrate`.
 3. Project env vars:
    - `DATABASE_URL` — the Supabase **transaction pooler** URL (port 6543;
@@ -119,6 +139,6 @@ https://console.cloud.google.com/apis/credentials → make these OAuth client ID
 
 ## Not wired yet
 
-Push (#43), confirming the email address at sign-up and changing it (#22), and
-unblocking (#14). ADR-0032 says what is built and what differs from the older
+Push to Android (#43), confirming the email address at sign-up and changing it
+(#22), and unblocking (#14). ADR-0032 and 0033 say what is built and what differs from the older
 ADRs.
