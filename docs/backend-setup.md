@@ -111,10 +111,12 @@ https://console.cloud.google.com/apis/credentials → make these OAuth client ID
 
 1. Vercel project on this repo. `vercel.json` disables framework detection;
    only `api/[[...route]].ts` is deployed (one function serving all of
-   `/api/*`). The free Hobby plan is enough: the schedule runs about 3,000 times
-   a month, and the limit is 5,000 for all projects of the team together. Past
-   it, runs are skipped, not billed. Vercel keeps the schedule off on preview
-   branches; leave it so, because those runs count too.
+   `/api/*`). Put it on a Pro team. Function use and builds are billed there,
+   and the team's monthly credit pays first. The schedule is about 3,000 runs a
+   month, well under a dollar. Vercel keeps it off on preview branches; leave it
+   so. To be sure of the cost, give the project its own budget under **Spend
+   Management** and turn on **Pause production**: at the budget the API stops,
+   and only this project.
 2. Create a Supabase cloud project; run migrations against it:
    `DATABASE_URL=<direct-connection-url> npm run db:migrate`.
 3. Project env vars:
