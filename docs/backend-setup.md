@@ -109,15 +109,18 @@ https://console.cloud.google.com/apis/credentials → make these OAuth client ID
 
 ## Deploy to Vercel
 
-1. Vercel project on this repo. `vercel.json` disables framework detection;
-   only `api/[[...route]].ts` is deployed (one function serving all of
-   `/api/*`). Put it on a Pro team. Function use and builds are billed there,
-   and the team's monthly credit pays first. The schedule is about 3,000 runs a
+1. Vercel project on this repo. `vercel.json` disables framework detection and
+   sends all of `/api/*` to one function, `api/index.mjs`. `npm run build:api`
+   first puts the server in one file, `dist/server.mjs`; to see what Vercel
+   would deploy, run `npx vercel build`. The function runs in Stockholm
+   (`regions` in `vercel.json`), next to the database.
+
+   Put the project on a Pro team. Function use and builds are billed there, and
+   the team's monthly credit pays first. The schedule is about 3,000 runs a
    month, well under a dollar. Vercel keeps it off on preview branches; leave it
    so. To be sure of the cost, give the project its own budget under **Spend
    Management** and turn on **Pause production**: at the budget the API stops,
-   and only this project. The function runs in Stockholm (`regions` in
-   `vercel.json`), next to the database.
+   and only this project.
 2. Create a Supabase cloud project in Stockholm (`eu-north-1`). In another
    region, change `regions` in `vercel.json` too. Run migrations against it:
    `DATABASE_URL=<direct-connection-url> npm run db:migrate`.
