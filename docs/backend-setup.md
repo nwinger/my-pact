@@ -116,8 +116,10 @@ https://console.cloud.google.com/apis/credentials → make these OAuth client ID
    month, well under a dollar. Vercel keeps it off on preview branches; leave it
    so. To be sure of the cost, give the project its own budget under **Spend
    Management** and turn on **Pause production**: at the budget the API stops,
-   and only this project.
-2. Create a Supabase cloud project; run migrations against it:
+   and only this project. The function runs in Stockholm (`regions` in
+   `vercel.json`), next to the database.
+2. Create a Supabase cloud project in Stockholm (`eu-north-1`). In another
+   region, change `regions` in `vercel.json` too. Run migrations against it:
    `DATABASE_URL=<direct-connection-url> npm run db:migrate`.
 3. Project env vars:
    - `DATABASE_URL` — the Supabase **transaction pooler** URL (port 6543;
