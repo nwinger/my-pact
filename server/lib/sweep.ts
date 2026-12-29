@@ -7,6 +7,7 @@ import {
   type Entry,
   type Outcome,
   type PactRow,
+  limit,
   missesInARow,
   outcome,
   unrecordedMisses,
@@ -171,6 +172,7 @@ export async function finish(
     days: end.days,
     total: end.total,
     target: pact.goalTarget,
+    enough: limit(pact).goalEnough,
     unit: pact.goalUnit,
   };
   await notify(tx, {

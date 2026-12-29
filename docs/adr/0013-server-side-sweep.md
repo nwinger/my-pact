@@ -3,6 +3,7 @@
 Date: 2026-09-14
 Status: accepted
 Changed by ADR-0032: reading pacts or the inbox runs the Sweep, so there is no `POST /pacts/sweep`.
+Changed by ADR-0034: the limit is chosen when the pact is made, and 80 % is only what holds when nobody chose.
 Extended by ADR-0021: the Sweep now runs on a Vercel cron for every Creator with an active pact; the device trigger stays as the creator's fast path.
 
 ## Context

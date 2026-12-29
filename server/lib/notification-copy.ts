@@ -94,7 +94,7 @@ export const copy = {
     data: { name, ...p },
   }),
 
-  /** Neutral on purpose: it counts, and never says passed or failed. */
+  /** Neutral on purpose: it counts. The app says whether the pact was kept. */
   pactFinished: (
     to: 'creator' | 'keeper',
     /** the other person, seen from the one who reads it */
@@ -107,6 +107,8 @@ export const copy = {
       days: number;
       total: number;
       target: number | null;
+      /** from here on a goal counts as kept */
+      enough: number | null;
       unit: string | null;
     }
   ): Copy => {
@@ -121,15 +123,17 @@ export const copy = {
       };
     }
     if (p.pactType === 'goal') {
+      const gotThere = p.target !== null && p.total >= p.target;
+      const enough = p.reached && !gotThere ? `, and ${number(p.enough ?? 0)} was enough` : '';
       return {
         type: 'pact_finished',
-        title: p.reached
+        title: gotThere
           ? `${mine ? 'You' : name} got there`
           : mine
             ? `${p.title} is over`
             : `${name}’s pact is over`,
-        body: `${p.title}. ${number(p.total)} of ${number(p.target ?? 0)} ${p.unit ?? ''}`.trim() + '.',
-        data: { ...base, total: p.total, target: p.target, unit: p.unit },
+        body: `${p.title}. ${`${number(p.total)} of ${number(p.target ?? 0)} ${p.unit ?? ''}`.trim()}${enough}.`,
+        data: { ...base, total: p.total, target: p.target, enough: p.enough, unit: p.unit },
       };
     }
     return {

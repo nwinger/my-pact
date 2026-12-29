@@ -7,7 +7,7 @@ import type { AppEnv } from '../context';
 import { db } from '../db';
 import { checkIns, friendships, nudges, pacts, user } from '../db/schema';
 import { addDaysToKey, daySpanOfKeys, isDateKey, openDays, todayInTimezone } from '../lib/dates';
-import { dueDaysThrough, isDueDay, isReached, outcome, totalProgress } from '../lib/ledger';
+import { dueDaysThrough, isDueDay, isReached, limit, outcome, settle, totalProgress } from '../lib/ledger';
 import { copy } from '../lib/notification-copy';
 import { markRead, notify, withdrawMissNotice } from '../lib/notifications';
 import { voidActivePact } from '../lib/severance';
@@ -36,6 +36,7 @@ function wirePact(p: PactRow, nudgedToday = false) {
     daysOfWeek: p.daysOfWeek,
     goalTarget: p.goalTarget,
     goalUnit: p.goalUnit,
+    ...limit(p),
     isMutual: p.isMutual,
     mutualPactId: p.mutualPactId,
     tintIndex: p.tintIndex,
@@ -166,6 +167,9 @@ async function hasLiveAcceptedFriendship(a: string, b: string): Promise<boolean>
  * rule (ADR-0007): the named keeper — witness or Partner — must be a live
  * accepted friend right now.
  *
+ * When it counts as kept is chosen here too (ADR-0034): `missesAllowed` on a
+ * frequency pact with an end, `goalEnough` on a goal.
+ *
  * startDate is always today in the *creator's* stored IANA timezone. The end
  * is what the person chose: `endDate` (the last day, included), `endDate:
  * null` (no end), or `durationDays`, where end = start + duration − 1.
@@ -181,6 +185,8 @@ pactRoutes.post('/', async (c) => {
     daysOfWeek?: unknown;
     goalTarget?: unknown;
     goalUnit?: unknown;
+    missesAllowed?: unknown;
+    goalEnough?: unknown;
     keeperUserId?: unknown;
     isMutual?: unknown;
     durationDays?: unknown;
@@ -220,6 +226,8 @@ pactRoutes.post('/', async (c) => {
   let daysOfWeek: number[] | null = null;
   let goalTarget: number | null = null;
   let goalUnit: string | null = null;
+  let missesAllowed: number | null = null;
+  let goalEnough: number | null = null;
   if (type === 'frequency') {
     const days = body.daysOfWeek;
     if (
@@ -239,6 +247,13 @@ pactRoutes.post('/', async (c) => {
     }
     goalTarget = body.goalTarget;
     goalUnit = body.goalUnit.trim();
+    const enough = body.goalEnough;
+    if (enough !== undefined && enough !== null) {
+      if (typeof enough !== 'number' || !(enough > 0 && enough <= goalTarget)) {
+        return c.json({ error: 'goalEnough must be above 0, and no more than the target.' }, 400);
+      }
+      goalEnough = enough;
+    }
   }
 
   const startDate = todayInTimezone(me.timezone ?? 'UTC');
@@ -248,12 +263,19 @@ pactRoutes.post('/', async (c) => {
   if (type === 'once' && endDate === null) {
     return c.json({ error: 'A one-time pact needs a last day.' }, 400);
   }
-  if (
-    type === 'frequency' &&
-    endDate !== null &&
-    dueDaysThrough({ type, startDate, endDate, daysOfWeek }, endDate).length === 0
-  ) {
-    return c.json({ error: 'None of the chosen weekdays come before the last day.' }, 400);
+  if (type === 'frequency' && endDate !== null) {
+    const days = dueDaysThrough({ type, startDate, endDate, daysOfWeek }, endDate).length;
+    if (days === 0) {
+      return c.json({ error: 'None of the chosen weekdays come before the last day.' }, 400);
+    }
+    const misses = body.missesAllowed;
+    if (misses !== undefined && misses !== null) {
+      if (typeof misses !== 'number' || !Number.isInteger(misses) || misses < 0) {
+        return c.json({ error: 'missesAllowed must be a whole number, 0 or more.' }, 400);
+      }
+      // The phone may count one day more than we do around midnight, so too many is not an error.
+      missesAllowed = Math.min(misses, days - 1);
+    }
   }
 
   // Tint is client-chosen at creation; renderers apply their own modulo.
@@ -294,8 +316,10 @@ pactRoutes.post('/', async (c) => {
       endDate,
       endIsFixed,
       daysOfWeek,
+      missesAllowed,
       goalTarget,
       goalUnit,
+      goalEnough,
       isMutual,
       mutualPactId: isMutual ? randomUUID() : null,
       tintIndex,
@@ -417,8 +441,10 @@ pactRoutes.post('/:id/accept', async (c) => {
       endDate,
       endIsFixed: row.endIsFixed,
       daysOfWeek: row.daysOfWeek,
+      missesAllowed: row.missesAllowed,
       goalTarget: row.goalTarget,
       goalUnit: row.goalUnit,
+      goalEnough: row.goalEnough,
       isMutual: true,
       mutualPactId: row.mutualPactId,
       tintIndex: row.tintIndex,
@@ -485,6 +511,9 @@ pactRoutes.post('/:id/decline', async (c) => {
  * - active → irreversible break: active → cancelled, and for a mutual twin
  *   the void CASCADES to the partner's active twin (a completed twin
  *   stands) — see lib/severance.ts, shared with the block mutation (#13).
+ * - active goal that has come far enough → it was kept, so ending it finishes
+ *   it: active → completed, and the partner's twin goes on, as when the target
+ *   is reached (ADR-0034).
  *
  * Anything else is terminal already (409 — cancelled/completed/incomplete).
  */
@@ -516,6 +545,14 @@ pactRoutes.post('/:id/cancel', async (c) => {
   }
 
   await db.transaction(async (tx) => {
+    const pact = await lockPact(tx, row.id);
+    if (pact?.status === 'active' && pact.type === 'goal') {
+      const end = settle(pact, await entriesOf(tx, pact.id));
+      if (end.status === 'completed') {
+        await finish(tx, pact, end, new Date(), 'keeper');
+        return;
+      }
+    }
     const { voidedIds } = await voidActivePact(tx, row);
     // A sweep or a second tap got there first: nothing was ended here.
     if (!voidedIds.includes(row.id)) return;

@@ -14,6 +14,7 @@ describe('inbox sentences', () => {
     days: 30,
     total: 0,
     target: null as number | null,
+    enough: null as number | null,
     unit: null as string | null,
   };
 
@@ -34,6 +35,8 @@ describe('inbox sentences', () => {
     const goal = { ...facts, pactType: 'goal' as const, total: 40, target: 40, unit: 'km' };
     expect(line(copy.pactFinished('keeper', 'Ida', goal))).toBe('Ida got there | Run. 40 of 40 km.');
     expect(line(copy.pactFinished('creator', 'Ida', { ...goal, reached: false, total: 12 }))).toBe('Run is over | Run. 12 of 40 km.');
+    const short = { ...goal, enough: 30, total: 32.5 };
+    expect(line(copy.pactFinished('keeper', 'Ida', short))).toBe('Ida’s pact is over | Run. 32.5 of 40 km, and 30 was enough.');
     const once = { ...facts, pactType: 'once' as const };
     expect(line(copy.pactFinished('keeper', 'Ida', once))).toBe('Ida did it | Run');
     expect(line(copy.pactFinished('creator', 'Ida', { ...once, reached: false }))).toBe('Time is up for you | Run');
