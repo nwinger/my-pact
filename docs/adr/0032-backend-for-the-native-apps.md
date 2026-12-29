@@ -34,7 +34,10 @@ nothing, the older ADR holds. The contract is `docs/api.md`.
    a sweep and a cancel on the same pact wait for each other, so nobody hears of
    a miss that a check-in just prevented.
 4. **"I didn't make it"** (changes 0012). The person can record a miss on an open
-   day of a `frequency` pact. The friend hears of it at once.
+   day of a `frequency` pact. The friend hears of it at once. A `once` pact takes
+   it on its last day, and ends there. Before that there is still time, and the
+   person can end the pact instead. (Added 2026-12-29: the app had the button on
+   one-time pacts, and the server refused it.)
 5. **A check-in saved offline counts** (changes 0012, "a miss is final"). With
    `checkedAt` it is accepted for seven days if the day was open at the tap. It
    replaces a miss the Sweep wrote, never one the person reported, and a settled

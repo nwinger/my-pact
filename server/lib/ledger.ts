@@ -60,6 +60,11 @@ export function isReached(pact: Pick<PactRow, 'type' | 'goalTarget'>, entries: E
   return false;
 }
 
+/** Whether the person has said that a one-time pact didn't happen. That ends it before its last day closes. */
+export function isGivenUp(pact: Pick<PactRow, 'type'>, entries: Entry[]): boolean {
+  return pact.type === 'once' && entries.some((e) => e.status === 'failed');
+}
+
 /** How the pact ended, or null while it still runs. */
 export function outcome(
   pact: Term & Pick<PactRow, 'goalTarget'>,
@@ -69,7 +74,8 @@ export function outcome(
   const kept = entries.filter((e) => e.status === 'completed').length;
   const total = totalProgress(entries);
   const reached = isReached(pact, entries);
-  const over = pact.endDate !== null && pact.endDate <= lastClosedDay(open);
+  const over =
+    isGivenUp(pact, entries) || (pact.endDate !== null && pact.endDate <= lastClosedDay(open));
   if (!reached && !over) return null;
   if (pact.type !== 'frequency') {
     return { status: reached ? 'completed' : 'incomplete', kept, days: 0, total };

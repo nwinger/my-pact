@@ -7,7 +7,7 @@ import type { AppEnv } from '../context';
 import { db } from '../db';
 import { checkIns, friendships, nudges, pacts, user } from '../db/schema';
 import { addDaysToKey, daySpanOfKeys, isDateKey, openDays, todayInTimezone } from '../lib/dates';
-import { dueDaysThrough, isDueDay, isReached, outcome, totalProgress } from '../lib/ledger';
+import { dueDaysThrough, isDueDay, isGivenUp, isReached, outcome, totalProgress } from '../lib/ledger';
 import { copy } from '../lib/notification-copy';
 import { markRead, notify, withdrawMissNotice } from '../lib/notifications';
 import { voidActivePact } from '../lib/severance';
@@ -536,7 +536,8 @@ const CLOCK_SKEW_MS = 5 * 60_000;
 
 /**
  * POST /pacts/:id/check-ins — CREATOR-ONLY: answer one day, `completed` (kept)
- * or `failed` ("I didn't make it", frequency pacts only: they alone owe days).
+ * or `failed` ("I didn't make it"). A frequency pact can miss each due day. A
+ * one-time pact can miss only its last day, and that ends it. A goal can't miss.
  *
  * The day must be open (ADR-0012), with one opening: the app keeps a check-in
  * while the phone is offline and says "your run is saved". So `checkedAt`, the
@@ -567,8 +568,8 @@ pactRoutes.post('/:id/check-ins', async (c) => {
   if (status !== 'completed' && status !== 'failed') {
     return c.json({ error: 'status is completed or failed.' }, 400);
   }
-  if (status === 'failed' && loaded.type !== 'frequency') {
-    return c.json({ error: 'Only a pact with fixed days can have a missed day.' }, 400);
+  if (status === 'failed' && loaded.type === 'goal') {
+    return c.json({ error: 'A goal pact can’t have a missed day.' }, 400);
   }
   let amount: number | null = null;
   if (loaded.type === 'goal') {
@@ -626,6 +627,9 @@ pactRoutes.post('/:id/check-ins', async (c) => {
     if (pact.type === 'frequency' && !isDueDay(pact, date)) {
       return { conflict: { error: 'Nothing is due that day.', code: 'not_a_due_day' } };
     }
+    if (pact.type === 'once' && status === 'failed' && date !== pact.endDate) {
+      return { conflict: { error: 'There’s still time to do it.', code: 'not_a_due_day' } };
+    }
     if (isReached(pact, await entriesOf(tx, pact.id))) {
       return { conflict: { error: 'This pact is already finished.', code: 'not_active' } };
     }
@@ -642,7 +646,7 @@ pactRoutes.post('/:id/check-ins', async (c) => {
           .returning();
     const entries = await entriesOf(tx, pact.id);
 
-    if (status === 'failed') {
+    if (status === 'failed' && pact.type === 'frequency') {
       await notifyMiss(tx, pact, me, [date], entries, now);
     } else if (existing && !(await withdrawMissNotice(tx, pact.id, date))) {
       await notify(tx, {
@@ -654,7 +658,7 @@ pactRoutes.post('/:id/check-ins', async (c) => {
     }
 
     const end = outcome(pact, entries, open);
-    if (end && pact.status === 'active' && isReached(pact, entries)) {
+    if (end && pact.status === 'active' && (isReached(pact, entries) || isGivenUp(pact, entries))) {
       return { checkIn, pact: await finish(tx, pact, end, now, 'keeper'), created: true };
     }
     if (end && settled) {
