@@ -74,10 +74,15 @@ export function isReached(pact: Pick<PactRow, 'type' | 'goalTarget'>, entries: E
   return false;
 }
 
+/** Whether the person has said that a one-time pact didn't happen. That ends it before its last day closes. */
+export function isGivenUp(pact: Pick<PactRow, 'type'>, entries: Entry[]): boolean {
+  return pact.type === 'once' && entries.some((e) => e.status === 'failed');
+}
+
 /** How the pact ended, or null while it still runs. */
 export function outcome(pact: Term & Limits, entries: Entry[], open: string[]): Outcome | null {
   const over = pact.endDate !== null && pact.endDate <= lastClosedDay(open);
-  return over || isReached(pact, entries) ? settle(pact, entries) : null;
+  return over || isReached(pact, entries) || isGivenUp(pact, entries) ? settle(pact, entries) : null;
 }
 
 /** What the record comes to if the pact stops here. */

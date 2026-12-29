@@ -90,7 +90,7 @@ describe('the shapes a pact can have', () => {
       title: 'Hand in the application', type: 'once', keeperUserId: mira.id, endDate: addDaysToKey(today, 4),
     });
     expect(body.pact).toMatchObject({ type: 'once', daysOfWeek: null, goalTarget: null });
-    expect((await checkIn(alex, body.pact, { date: today, status: 'failed' })).status).toBe(400);
+    expect((await checkIn(alex, body.pact, { date: today, status: 'failed' })).status).toBe(409);
     const done = await checkIn(alex, body.pact, { date: today });
     expect(done.body.pact.status).toBe('completed');
     expect(done.body.pact.endedAt).not.toBeNull();
@@ -269,6 +269,44 @@ describe('check-ins', () => {
     expect((await checkIn(alex, pact, { date: today })).body.created).toBe(false);
     await sweepFor(alex.id, new Date(Date.now() + 86_400_000));
     expect(await types(mira)).toEqual(['pact_breach']);
+  });
+});
+
+describe('"I didn’t make it" on a one-time pact', () => {
+  const once = { type: 'once' as const, daysOfWeek: null, startDate: ago(3), endDate: today };
+
+  it('ends the pact on its last day, and the friend hears it at once', async () => {
+    const { alex, mira } = await pair();
+    const pact = await seedPact(alex, mira, once);
+    const missed = await checkIn(alex, pact, { date: today, status: 'failed' });
+    expect(missed).toMatchObject({ status: 201, body: { checkIn: { status: 'failed' }, pact: { status: 'incomplete' } } });
+    expect(await types(mira)).toEqual(['pact_finished']);
+    expect((await inbox(mira))[0].data).toMatchObject({ pactType: 'once', reached: false });
+
+    // It stands, and nobody hears it twice.
+    expect((await checkIn(alex, pact, { date: today })).body).toMatchObject({ created: false, checkIn: { status: 'failed' } });
+    await sweepFor(alex.id, new Date(Date.now() + 2 * 86_400_000));
+    expect(await types(mira)).toEqual(['pact_finished']);
+    expect(await types(alex)).toEqual([]);
+  });
+
+  it('waits for the last day', async () => {
+    const { alex, mira } = await pair();
+    const pact = await seedPact(alex, mira, { ...once, endDate: addDaysToKey(today, 3) });
+    const early = await checkIn(alex, pact, { date: today, status: 'failed' });
+    expect([early.status, early.body.code]).toEqual([409, 'not_a_due_day']);
+    expect((await checkIn(alex, pact, { date: today })).body.pact.status).toBe('completed');
+  });
+
+  it('may arrive late, after the pact has ended', async () => {
+    const { alex, mira } = await pair();
+    const day = ago(2);
+    const pact = await seedPact(alex, mira, { ...once, startDate: ago(5), endDate: day });
+    await sweepFor(alex.id);
+    expect(await types(mira)).toEqual(['pact_finished']);
+    const late = await checkIn(alex, pact, { date: day, status: 'failed', checkedAt: `${day}T12:00:00.000Z` });
+    expect(late).toMatchObject({ status: 201, body: { pact: { status: 'incomplete' } } });
+    expect(await types(mira)).toEqual(['pact_finished']);
   });
 });
 

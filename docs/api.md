@@ -106,7 +106,7 @@ Ending a shared pact ends the friend's too. The exception is a `goal` that has r
 
 `POST /pacts/:id/check-ins` `{ date, status?, progressValue?, checkedAt? }` → 201 `{ checkIn, pact, created: true }`, or 200 with `created: false` when the day already had an answer. The first answer stands.
 
-- `status: "failed"` is "I didn't make it": `frequency` only. The friend hears of it at once.
+- `status: "failed"` is "I didn't make it". The friend hears of it at once. On `frequency` it is a missed day (`pact_breach`). On `once` it is taken on the last day only (`endDate`), and it ends the pact as `incomplete` (`pact_finished`). Before that the answer is 409 `not_a_due_day`. A `goal` can't miss a day (400).
 - `progressValue` (above 0) is required for `goal`, and not allowed otherwise. One a day.
 - `checkedAt` (ISO) is when the person tapped. Send it when a saved check-in goes out late: it is accepted for seven days if the day was open at that moment, also when the server had already marked the day as missed. The friend is told.
 - Codes, all 409: `day_closed`, `day_not_started`, `outside_pact`, `not_a_due_day`, `not_active`. None of them get better by trying again.
