@@ -125,8 +125,12 @@ export const pacts = pgTable(
     endIsFixed: boolean('end_is_fixed').default(false).notNull(),
     /** frequency pacts: 0 = Sunday … 6 = Saturday; null = every day */
     daysOfWeek: smallint('days_of_week').array(),
+    /** frequency pacts with an end: how many due days may be missed; null = nobody chose, see lib/ledger.ts */
+    missesAllowed: integer('misses_allowed'),
     goalTarget: doublePrecision('goal_target'),
     goalUnit: text('goal_unit'),
+    /** goal pacts: kept from here on, also when it stops short of the target; null = all of it */
+    goalEnough: doublePrecision('goal_enough'),
     isMutual: boolean('is_mutual').default(false).notNull(),
     /** shared token linking the two twins of a mutual pact */
     mutualPactId: uuid('mutual_pact_id'),

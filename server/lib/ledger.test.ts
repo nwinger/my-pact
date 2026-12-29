@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { addDaysToKey, instantOf, isDateKey, openDays, weekdayOfKey } from './dates';
-import { type Entry, isReached, missesInARow, outcome, unrecordedMisses } from './ledger';
+import { type Entry, isReached, limit, missesInARow, outcome, settle, unrecordedMisses } from './ledger';
 
 const ALL = [0, 1, 2, 3, 4, 5, 6];
 const kept = (date: string, progressValue: number | null = null): Entry => ({
@@ -15,7 +15,9 @@ const pact = (over: Record<string, unknown> = {}) => ({
   startDate: '2027-03-01', // a Monday
   endDate: '2027-03-10' as string | null,
   daysOfWeek: ALL as number[] | null,
+  missesAllowed: null as number | null,
   goalTarget: null as number | null,
+  goalEnough: null as number | null,
   ...over,
 });
 
@@ -83,7 +85,7 @@ describe('outcome', () => {
   const days = (n: number) => Array.from({ length: n }, (_, i) => kept(addDaysToKey('2027-03-01', i)));
   const after = ['2027-03-12'];
 
-  it('settles a frequency pact at 80 %, and only when the last day has closed', () => {
+  it('settles a frequency pact when the last day has closed, at 80 % when nobody chose', () => {
     expect(outcome(pact(), days(8), after)).toEqual({ status: 'completed', kept: 8, days: 10, total: 0 });
     expect(outcome(pact(), days(7), after)?.status).toBe('incomplete');
     expect(outcome(pact(), days(10), ['2027-03-10'])).toBeNull();
@@ -103,6 +105,15 @@ describe('outcome', () => {
     expect(outcome(goal, sum.slice(1), after)).toMatchObject({ status: 'incomplete', total: 0.2 });
   });
 
+  it('keeps a goal from the chosen number on, but runs until the target or the last day', () => {
+    const goal = pact({ type: 'goal', goalTarget: 40, goalEnough: 30 });
+    const sum = [kept('2027-03-01', 30)];
+    expect(outcome(goal, sum, ['2027-03-05'])).toBeNull();
+    expect(outcome(goal, sum, after)?.status).toBe('completed');
+    expect(outcome(goal, [kept('2027-03-01', 29.5)], after)?.status).toBe('incomplete');
+    expect(settle(goal, sum)).toMatchObject({ status: 'completed', total: 30 });
+  });
+
   it('ends a one-time pact when it is done or too late', () => {
     const once = pact({ type: 'once' });
     expect(outcome(once, [], ['2027-03-05'])).toBeNull();
@@ -114,5 +125,40 @@ describe('outcome', () => {
     const miss = [missed('2027-03-10')];
     expect(outcome(pact({ type: 'once' }), miss, ['2027-03-10'])?.status).toBe('incomplete');
     expect(outcome(pact(), miss, ['2027-03-10'])).toBeNull();
+  });
+});
+
+describe('the limit', () => {
+  const after = ['2028-12-31'];
+  const days = (n: number) => Array.from({ length: n }, (_, i) => kept(addDaysToKey('2027-03-01', i)));
+
+  it('is what 80 % was, for pacts where nobody chose', () => {
+    for (let n = 1; n <= 366; n++) {
+      const p = pact({ endDate: addDaysToKey('2027-03-01', n - 1) });
+      const need = n - limit(p).missesAllowed!;
+      expect([need / n >= 0.8, (need - 1) / n >= 0.8], `${n} days`).toEqual([true, false]);
+    }
+  });
+
+  it('is the number of misses someone chose, down to none', () => {
+    for (const [allowed, enough] of [[0, 10], [3, 7], [9, 1]]) {
+      const p = pact({ missesAllowed: allowed });
+      expect(limit(p)).toEqual({ missesAllowed: allowed, goalEnough: null });
+      expect(outcome(p, days(enough), after)?.status).toBe('completed');
+      expect(outcome(p, days(enough - 1), after)?.status).toBe('incomplete');
+    }
+  });
+
+  it('always leaves a day to keep, also when a proposal starts late', () => {
+    expect(limit(pact({ missesAllowed: 9, startDate: '2027-03-08' })).missesAllowed).toBe(2);
+    expect(limit(pact({ missesAllowed: 9, startDate: '2027-03-10' })).missesAllowed).toBe(0);
+  });
+
+  it('is all of a goal when nobody chose, and nothing where there is no limit', () => {
+    expect(limit(pact({ type: 'goal', goalTarget: 40 }))).toEqual({ missesAllowed: null, goalEnough: 40 });
+    expect(limit(pact({ type: 'goal', goalTarget: 40, goalEnough: 30 })).goalEnough).toBe(30);
+    for (const over of [{ type: 'once' }, { endDate: null }]) {
+      expect(limit(pact(over))).toEqual({ missesAllowed: null, goalEnough: null });
+    }
   });
 });

@@ -238,11 +238,17 @@ late, lost or doubled run only moves *when* a Miss is recorded, never
 *whether*. _Avoid_: "scheduler" (nothing is scheduled per user), "job" in
 copy.
 
+**Limit**:
+What it takes for a pact to count as kept, chosen when it is made (ADR-0034):
+how many due days may be missed (frequency with an end), or an amount that is
+enough (goal). When nobody chooses, one due day in five may be missed, and a
+goal asks for all of it. _Avoid_: "threshold", "pass mark", "80 %".
+
 **Settlement**:
-The verdict on a pact whose term has closed: `completed` when at least 80 %
-of due days were sealed (frequency) or the target was reached (goal),
-`incomplete` otherwise. A goal pact also completes the moment a seal reaches
-its target. _Avoid_: "expire" for the verdict.
+The verdict on a pact whose term has closed: `completed` when it is within its
+Limit, `incomplete` otherwise. A goal pact also completes the moment a seal
+reaches its target, and when its Creator ends it past its Limit. _Avoid_:
+"expire" for the verdict.
 
 ## Notifications
 

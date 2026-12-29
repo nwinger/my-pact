@@ -143,5 +143,5 @@ https://console.cloud.google.com/apis/credentials → make these OAuth client ID
 ## Not wired yet
 
 Push to Android (#43), confirming the email address at sign-up and changing it
-(#22), and unblocking (#14). ADR-0032 and 0033 say what is built and what differs from the older
+(#22), and unblocking (#14). ADR-0032 to 0034 say what is built and what differs from the older
 ADRs.

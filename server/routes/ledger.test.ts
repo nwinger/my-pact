@@ -116,6 +116,84 @@ describe('the shapes a pact can have', () => {
   });
 });
 
+describe('when a pact counts as kept', () => {
+  const run = { title: 'Run', type: 'frequency', daysOfWeek: ALL, endDate: addDaysToKey(today, 29) };
+  const swim = { title: 'Swim 40 km', type: 'goal', goalTarget: 40, goalUnit: 'km', endDate: null };
+  const swam = (as: UserRow, pact: { id: string }, progressValue: number) =>
+    db.insert(checkIns).values({ pactId: pact.id, userId: as.id, date: ago(1), status: 'completed', progressValue, timezone: 'UTC' });
+  const statuses = async (as: UserRow) =>
+    Object.fromEntries((await call(as, 'GET', '/pacts')).body.pacts.map((p: Wire) => [p.creatorUserId, p.status]));
+
+  it('is chosen when it is made, and stays as it was for an app that says nothing', async () => {
+    const { alex, mira } = await pair();
+    const limits = async (body: Wire) => {
+      const { status, body: answer } = await create(alex, { keeperUserId: mira.id, ...body });
+      return status === 201 ? [answer.pact.missesAllowed, answer.pact.goalEnough] : status;
+    };
+    expect(await limits(run)).toEqual([6, null]);
+    expect(await limits({ ...run, missesAllowed: null })).toEqual([6, null]);
+    expect(await limits({ ...run, missesAllowed: 0 })).toEqual([0, null]);
+    expect(await limits({ ...run, missesAllowed: 1e12 })).toEqual([29, null]);
+    expect(await limits({ ...run, endDate: null, missesAllowed: 4 })).toEqual([null, null]);
+    expect(await limits(swim)).toEqual([null, 40]);
+    expect(await limits({ ...swim, goalEnough: 30.5 })).toEqual([null, 30.5]);
+    expect(await limits({ title: 'Apply', type: 'once', endDate: today, missesAllowed: 1, goalEnough: 1 })).toEqual([null, null]);
+    for (const missesAllowed of [-1, 1.5, '6', true]) expect(await limits({ ...run, missesAllowed })).toBe(400);
+    for (const goalEnough of [0, -1, 40.5, '30']) expect(await limits({ ...swim, goalEnough })).toBe(400);
+  });
+
+  it('decides how a pact ends', async () => {
+    const { alex, mira } = await pair();
+    const over = { startDate: ago(4), endDate: ago(2) };
+    const strict = await seedPact(alex, mira, { ...over, missesAllowed: 0 });
+    const easy = await seedPact(alex, mira, { ...over, missesAllowed: 1 });
+    for (const pact of [strict, easy]) {
+      for (const n of [4, 3]) {
+        await db.insert(checkIns).values({ pactId: pact.id, userId: alex.id, date: ago(n), status: 'completed', timezone: 'UTC' });
+      }
+    }
+    const { pacts: list } = (await call(alex, 'GET', '/pacts')).body;
+    const status = (p: PactRow) => list.find((x: Wire) => x.id === p.id).status;
+    expect([status(strict), status(easy)]).toEqual(['incomplete', 'completed']);
+  });
+
+  it('goes for both when they do it together', async () => {
+    const { alex, mira } = await pair();
+    for (const [body, limits] of [
+      [{ ...run, missesAllowed: 2 }, { missesAllowed: 2, goalEnough: null }],
+      [{ ...swim, goalEnough: 30 }, { missesAllowed: null, goalEnough: 30 }],
+    ] as const) {
+      const { pact } = (await create(alex, { ...body, keeperUserId: mira.id, isMutual: true })).body;
+      expect(pact).toMatchObject(limits);
+      await call(mira, 'POST', `/pacts/${pact.id}/accept`);
+      const twin = (await call(mira, 'GET', '/pacts')).body.pacts.find((p: Wire) => p.creatorUserId === mira.id && p.mutualPactId === pact.mutualPactId);
+      trackPact(twin.id);
+      expect(twin).toMatchObject(limits);
+    }
+  });
+
+  it('lets someone stop a goal that has come far enough, and the friend goes on', async () => {
+    const { alex, mira } = await pair();
+    const shared = { ...swim, daysOfWeek: null, type: 'goal' as const, goalEnough: 30, startDate: ago(3), isMutual: true, mutualPactId: crypto.randomUUID() };
+    const mine = await seedPact(alex, mira, shared);
+    const theirs = await seedPact(mira, alex, shared);
+    await swam(alex, mine, 32);
+    await swam(mira, theirs, 12);
+
+    expect((await call(alex, 'POST', `/pacts/${mine.id}/cancel`)).status).toBe(200);
+    expect(await statuses(alex)).toEqual({ [alex.id]: 'completed', [mira.id]: 'active' });
+    expect((await inbox(mira))[0]).toMatchObject({
+      type: 'pact_finished', title: 'Alex’s pact is over', body: 'Swim 40 km. 32 of 40 km, and 30 was enough.', data: { reached: true, enough: 30 },
+    });
+    expect((await call(alex, 'POST', `/pacts/${mine.id}/cancel`)).status).toBe(409);
+
+    // Not far enough: it is ended, as before.
+    expect((await call(mira, 'POST', `/pacts/${theirs.id}/cancel`)).status).toBe(200);
+    expect(await statuses(mira)).toEqual({ [alex.id]: 'completed', [mira.id]: 'cancelled' });
+    expect((await types(alex))[0]).toBe('pact_voided');
+  });
+});
+
 describe('check-ins', () => {
   it('are seen by both, and the first answer of a day stands', async () => {
     const { alex, mira } = await pair();

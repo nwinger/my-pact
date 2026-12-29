@@ -14,6 +14,7 @@ publicRoutes.get('/features', (c) =>
       'check_ins',
       'once',
       'open_end',
+      'kept_limit',
       'nudge',
       'miss_notice',
       'delete_account',

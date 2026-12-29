@@ -1,7 +1,7 @@
 # Pact API
 
 What the iPhone and Android apps can call. Base path `/api`. JSON in and out.
-Decisions behind it: [ADR-0032](adr/0032-backend-for-the-native-apps.md) and, for push, [ADR-0033](adr/0033-push-goes-straight-to-apple.md).
+Decisions behind it: [ADR-0032](adr/0032-backend-for-the-native-apps.md), for push, [ADR-0033](adr/0033-push-goes-straight-to-apple.md), and for when a pact counts as kept, [ADR-0034](adr/0034-the-limit-is-chosen-when-the-pact-is-made.md).
 
 - **Session:** send `Authorization: Bearer <token>`. Every answer that signs someone in carries the token in the `set-auth-token` header. A session lasts 90 days from last use.
 - **Origin:** native apps send `expo-origin: mypact://` on `/auth/*` calls, or no `Origin` header at all.
@@ -12,7 +12,7 @@ Decisions behind it: [ADR-0032](adr/0032-backend-for-the-native-apps.md) and, fo
 
 `GET /features` (no session) → `{ features: string[] }`
 
-Always there: `check_ins`, `once`, `open_end`, `nudge`, `miss_notice`, `delete_account`, `sign_in_methods`.
+Always there: `check_ins`, `once`, `open_end`, `kept_limit`, `nudge`, `miss_notice`, `delete_account`, `sign_in_methods`.
 Only when the keys are set on the server: `password_reset`, `apple`, `apple_web` (Apple on Android), `google`, `push` (to iPhones).
 
 ## Account
@@ -78,22 +78,31 @@ pact      { id, creatorUserId, keeperUserId, title, description,
             type: "frequency" | "goal" | "once",
             status: "active" | "pending" | "completed" | "incomplete" | "cancelled",
             startDate, endDate: string | null, daysOfWeek: number[] | null,
-            goalTarget: number | null, goalUnit, isMutual, mutualPactId, tintIndex,
+            goalTarget: number | null, goalUnit,
+            missesAllowed: number | null, goalEnough: number | null,
+            isMutual, mutualPactId, tintIndex,
             endedAt: ISO | null, nudgedToday: boolean }
 checkIn   { id, pactId, userId, date, status: "completed" | "failed", progressValue: number | null }
 ```
 
-A finished pact is `completed` or `incomplete`. For `frequency` the line is 80 % of the days. The drawing shows no pass or fail, so treat both as finished and count the days.
+A finished pact is `completed` when it was kept and `incomplete` when it wasn't. The limit is on the pact, whether someone chose it or not:
+
+- `missesAllowed`, on `frequency` with an end: how many due days may be missed. 6 of 30 days means it is kept at 24.
+- `goalEnough`, on `goal`: kept from this amount on. The pact runs on to `goalTarget` or its last day. It can be `completed` with less than the target, so show the sum of the check-ins and not the target.
+- Both are `null` for `once` and for `frequency` with no end.
 
 `POST /pacts` → 201 `{ pact }`
 
 - `title` (1–100), `keeperUserId` (a friend), `isMutual?`, `description?`, `tintIndex?`
 - `type: "frequency"` with `daysOfWeek` (0 = Sunday … 6 = Saturday, all seven = every day), `"goal"` with `goalTarget` (above 0, decimals are fine) and `goalUnit`, or `"once"`.
+- `missesAllowed?` (a whole number, 0 or more; one above what the days allow is lowered) and `goalEnough?` (above 0, at most `goalTarget`). Left out or `null`: one day in five, rounded down, and all of the goal. Ignored where the pact has no such limit.
 - One of `endDate: "YYYY-MM-DD"` (the last day, included), `endDate: null` (no end; not for `once`) or `durationDays`.
 - "Before Friday" is `endDate` = Thursday.
 - `isMutual: true` makes a proposal (`pending`). It starts the day the friend says yes, and a chosen `endDate` stays put. In "until we're both there" each person has their own pact with the same `mutualPactId`, and each finishes on reaching the target.
 
 `POST /pacts/:id/accept` (409 `expired` when the last day has passed), `/decline`, `/cancel` (the person who made it: ends it, or takes back a proposal).
+
+Ending a shared pact ends the friend's too. The exception is a `goal` that has reached `goalEnough`: it becomes `completed` instead of `cancelled`, and the friend's goes on.
 
 `POST /pacts/:id/check-ins` `{ date, status?, progressValue?, checkedAt? }` → 201 `{ checkIn, pact, created: true }`, or 200 with `created: false` when the day already had an answer. The first answer stands.
 
@@ -121,7 +130,7 @@ A finished pact is `completed` or `incomplete`. For `frequency` the line is 80 %
 | `pact_breach` | the one who holds it | `name, title, dates, inARow` |
 | `miss_corrected` | the one who holds it | `name, title, date` |
 | `progress_added` | the one who holds it | `name, title, date, amount, total, target, unit` |
-| `pact_finished` | both, or only the one who holds it when a check-in finished it | `name, title, pactType, reached, kept?, days?, total?, target?, unit?` |
+| `pact_finished` | both, or only the one who holds it when a check-in finished it | `name, title, pactType, reached, kept?, days?, total?, target?, enough?, unit?`. `reached` is true when the pact was kept |
 | `nudge` | the one who made the pact | `name, title` |
 | `friend_left` | every friend | `name, titles` |
 
