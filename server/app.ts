@@ -17,8 +17,8 @@ import { signInMethods } from './routes/sign-in-methods';
 import { social } from './routes/social';
 import { users } from './routes/users';
 
-// Everything lives under /api: Vercel routes only api/ functions, so the
-// catch-all api/[[...route]].ts serves the same paths in production that
+// Everything lives under /api: vercel.json sends all of it to one function,
+// api/index.mjs, which serves the same paths in production that
 // @hono/node-server serves locally.
 export const app = new Hono<AppEnv>().basePath('/api');
 

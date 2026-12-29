@@ -1,8 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "",
+  "buildCommand": "npm run build:api",
+  "outputDirectory": "dist/public",
   "regions": ["arn1"],
+  "rewrites": [{ "source": "/api/(.*)", "destination": "/api" }],
   "schedules": {
     "sweep": {
       "schedule": "*/15 * * * *",

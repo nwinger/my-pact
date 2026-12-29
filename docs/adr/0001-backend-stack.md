@@ -2,6 +2,7 @@
 
 Date: 2026-06-11
 Status: accepted
+Changed in the first deploy: the function is `api/index.mjs`, serving the server as one bundled ES module (`npm run build:api`), and `vercel.json` rewrites `/api/*` to it. Vercel's own compile gives CommonJS, which can't load `@better-auth/expo`, and `[[...route]]` takes one path segment only outside Next.js.
 
 ## Context
 
