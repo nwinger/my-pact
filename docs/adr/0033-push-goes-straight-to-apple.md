@@ -32,9 +32,11 @@ a day late, and a notice held back until the friend's own reminder time
    the last minute go out before the answer. The cron takes the last 24 hours:
    what was held back, and what failed. Older news stays in the inbox only.
 4. **The cron runs every 15 minutes** (changes 0021 and 0032, twice a day), with
-   `schedules` in `vercel.json`, which the free plan allows. News of a miss
-   comes at most about half an hour after the day has closed. `crons` had to go
-   in the same change, or the route would run twice.
+   `schedules` in `vercel.json`. The free plan allows that for `schedules`; the
+   older `crons` may run only once a day there. It is about 3,000 runs a month,
+   and the free plan skips runs past 5,000 instead of billing them. News of a
+   miss comes at most about half an hour after the day has closed. `crons` had
+   to go in the same change, or the route would run twice.
 5. **A phone belongs to a session** (as 0028). `push_devices` has one row per
    session and goes with it: signing out, a new password and deletion need no
    code. A phone that signs in as someone else moves along. `410`,

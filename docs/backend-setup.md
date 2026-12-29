@@ -111,7 +111,10 @@ https://console.cloud.google.com/apis/credentials → make these OAuth client ID
 
 1. Vercel project on this repo. `vercel.json` disables framework detection;
    only `api/[[...route]].ts` is deployed (one function serving all of
-   `/api/*`).
+   `/api/*`). The free Hobby plan is enough: the schedule runs about 3,000 times
+   a month, and the limit is 5,000 for all projects of the team together. Past
+   it, runs are skipped, not billed. Vercel keeps the schedule off on preview
+   branches; leave it so, because those runs count too.
 2. Create a Supabase cloud project; run migrations against it:
    `DATABASE_URL=<direct-connection-url> npm run db:migrate`.
 3. Project env vars:
